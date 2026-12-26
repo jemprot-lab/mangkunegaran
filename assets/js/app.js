@@ -953,9 +953,6 @@
       try {
         sessionStorage.setItem(CFG.LIVE_STORAGE_KEY, tok);
       } catch (e) {}
-      try {
-        history.replaceState(null, '', window.location.pathname + window.location.search + '#live');
-      } catch (e) {}
       return { mode: true, token: tok, invalid: false };
     }
     if (hash.indexOf('#live=') === 0) {
@@ -1020,6 +1017,9 @@
     state.activeUpcomingEvents = [];
     try {
       sessionStorage.removeItem(CFG.LIVE_STORAGE_KEY);
+    } catch (e) {}
+    try {
+      history.replaceState(null, '', window.location.pathname + window.location.search + '#live');
     } catch (e) {}
 
     if (el.liveLoading) el.liveLoading.classList.add('hidden');
