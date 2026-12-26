@@ -166,6 +166,9 @@ function doPost(e) {
         break;
 
       // Schedule & Events
+      case 'schedule.version':
+        data = handleScheduleVersion_(session);
+        break;
       case 'schedule.bootstrap':
         data = handleScheduleBootstrap_(session, payload);
         break;

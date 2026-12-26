@@ -3,6 +3,44 @@
  * Sistem Penjadwalan & Informasi Acara Pura Mangkunegaran (MN)
  */
 
+var CACHE_KEY_SCHED_VER_ = 'mn_sched_ver';
+var PROP_KEY_SCHED_VER_ = 'MN_SCHED_VER';
+
+function getScheduleVersion_() {
+  try {
+    var cached = CacheService.getScriptCache().get(CACHE_KEY_SCHED_VER_);
+    if (cached) return cached;
+  } catch (ignore) {}
+
+  var props = PropertiesService.getScriptProperties();
+  var ver = props.getProperty(PROP_KEY_SCHED_VER_);
+  if (!ver) {
+    ver = '1';
+    props.setProperty(PROP_KEY_SCHED_VER_, ver);
+  }
+  try {
+    CacheService.getScriptCache().put(CACHE_KEY_SCHED_VER_, ver, 21600);
+  } catch (ignore) {}
+  return ver;
+}
+
+function bumpScheduleVersion_() {
+  var nextVer = String(Date.now());
+  try {
+    PropertiesService.getScriptProperties().setProperty(PROP_KEY_SCHED_VER_, nextVer);
+  } catch (ignore) {}
+  try {
+    CacheService.getScriptCache().put(CACHE_KEY_SCHED_VER_, nextVer, 21600);
+  } catch (ignore) {}
+  return nextVer;
+}
+
+function handleScheduleVersion_(session) {
+  return {
+    data_version: getScheduleVersion_()
+  };
+}
+
 function isValidDateStr_(s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   var p = s.split('-');
@@ -305,8 +343,8 @@ function validateEventPayload_(payload, placesMap, existingEvent) {
   if (!cp) {
     throw createApiError_('VALIDATION_ERROR', 'Kontak / CP wajib diisi.');
   }
-  if (cp.length > 60) {
-    throw createApiError_('VALIDATION_ERROR', 'Kontak / CP maksimal 60 karakter.');
+  if (!/^0\d{5,13}$/.test(cp)) {
+    throw createApiError_('VALIDATION_ERROR', 'Kontak / CP harus berupa angka dengan awalan 0 dan maksimal 14 digit (6–14 digit).');
   }
 
   if (jenisPeserta !== 'Umum' && jenisPeserta !== 'Undangan') {
@@ -381,6 +419,7 @@ function handleScheduleBootstrap_(session, payload) {
   }
 
   return {
+    data_version: getScheduleVersion_(),
     month: bounds.month,
     places: placesOut,
     calendar_events: sortEventsChronologically_(calendarEvents),
@@ -452,6 +491,7 @@ function handleEventsCreate_(session, payload) {
       updated_at: now
     };
     appendPlainTextRow_(SHEET_NAMES_.EVENTS, rowObj);
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(
       session.username,
       session.role,
@@ -462,6 +502,7 @@ function handleEventsCreate_(session, payload) {
     );
 
     return {
+      data_version: newVer,
       event: sanitizeEventForRole_(
         normalizeEventRow_(rowObj),
         placeData.map,
@@ -523,6 +564,7 @@ function handleEventsUpdate_(session, payload) {
       updated_at: now
     };
     setPlainTextRow_(SHEET_NAMES_.EVENTS, existing._rowIndex, updatedObj);
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(
       session.username,
       session.role,
@@ -533,6 +575,7 @@ function handleEventsUpdate_(session, payload) {
     );
 
     return {
+      data_version: newVer,
       event: sanitizeEventForRole_(
         normalizeEventRow_(updatedObj),
         placeData.map,
@@ -562,6 +605,7 @@ function handleEventsDelete_(session, payload) {
       throw createApiError_('NOT_FOUND', 'Acara tidak ditemukan.');
     }
     getSheet_(SHEET_NAMES_.EVENTS).deleteRow(existing._rowIndex);
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(
       session.username,
       session.role,
@@ -570,7 +614,7 @@ function handleEventsDelete_(session, payload) {
       idAcara,
       'Hapus acara "' + existing.nama_acara + '" (' + existing.tanggal_mulai + ')'
     );
-    return { deleted: true, id_acara: idAcara };
+    return { deleted: true, id_acara: idAcara, data_version: newVer };
   });
 }
 
@@ -634,8 +678,9 @@ function handlePlacesCreate_(session, payload) {
       updated_at: now
     };
     appendPlainTextRow_(SHEET_NAMES_.PLACES, rowObj);
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(session.username, session.role, 'places.create', 'place', idTempat, valid.nama_tempat + ' (' + valid.status + ')');
-    return { place: sanitizePlaceForOutput_(rowObj, session.role) };
+    return { data_version: newVer, place: sanitizePlaceForOutput_(rowObj, session.role) };
   });
 }
 
@@ -705,8 +750,9 @@ function handlePlacesUpdate_(session, payload) {
       }
     }
 
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(session.username, session.role, 'places.update', 'place', idTempat, valid.nama_tempat + ' (' + valid.status + ')');
-    return { place: sanitizePlaceForOutput_(rowObj, session.role) };
+    return { data_version: newVer, place: sanitizePlaceForOutput_(rowObj, session.role) };
   });
 }
 
@@ -741,7 +787,8 @@ function handlePlacesDelete_(session, payload) {
     }
 
     getSheet_(SHEET_NAMES_.PLACES).deleteRow(existing._rowIndex);
+    var newVer = bumpScheduleVersion_();
     writeAuditLog_(session.username, session.role, 'places.delete', 'place', idTempat, 'Hapus tempat "' + existing.nama_tempat + '"');
-    return { deleted: true, id_tempat: idTempat };
+    return { deleted: true, id_tempat: idTempat, data_version: newVer };
   });
 }

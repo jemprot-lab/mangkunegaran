@@ -34,12 +34,16 @@
     auditLogs: [],
     sessions: [],
     lastSyncIso: '',
+    dataVersion: '',
     modalLocked: false
   };
 
   var clockTimer = null;
   var liveTickTimer = null;
   var refreshTimer = null;
+  var versionPollTimer = null;
+  var versionPollInFlight = false;
+  var versionEndpointSupported = true;
   var pdfLibsPromise = null;
   var el = {};
 
@@ -134,7 +138,8 @@
     if (clockTimer) clearInterval(clockTimer);
     if (liveTickTimer) clearInterval(liveTickTimer);
     if (refreshTimer) clearInterval(refreshTimer);
-    clockTimer = liveTickTimer = refreshTimer = null;
+    if (versionPollTimer) clearInterval(versionPollTimer);
+    clockTimer = liveTickTimer = refreshTimer = versionPollTimer = null;
   }
 
   function updateClock() {
@@ -173,11 +178,49 @@
       }
     }, CFG.LIVE_TICK_MS);
 
+    // Silent full refresh tiap 3 menit
     refreshTimer = setInterval(function () {
       if (document.visibilityState === 'visible' && API.getSession() && !state.modalLocked) {
         loadBootstrapData(true);
       }
     }, CFG.AUTO_REFRESH_MS);
+
+    // Cek ringan versi data tiap 10 detik: jika admin lain melakukan CRUD, semua user ikut auto-refresh
+    versionPollTimer = setInterval(function () {
+      if (
+        document.visibilityState === 'visible' &&
+        API.getSession() &&
+        !state.modalLocked &&
+        el.modal.classList.contains('hidden')
+      ) {
+        checkScheduleVersion();
+      }
+    }, CFG.VERSION_POLL_MS || 10000);
+  }
+
+  async function checkScheduleVersion() {
+    if (!versionEndpointSupported || versionPollInFlight || !API.getSession()) return;
+    versionPollInFlight = true;
+    try {
+      var res = await API.apiCall('schedule.version', {}, { suppressAuthLogout: false });
+      var serverVer = res && res.data_version ? String(res.data_version) : '';
+      if (serverVer && state.dataVersion && serverVer !== state.dataVersion) {
+        state.dataVersion = serverVer;
+        await loadBootstrapData(true);
+        if (isAdminRole() && state.adminSection === 'agenda' && state.agendaMonth !== state.month) {
+          await loadAgendaMonth(state.agendaMonth);
+        }
+      } else if (serverVer && !state.dataVersion) {
+        state.dataVersion = serverVer;
+      }
+    } catch (err) {
+      // Jika GAS belum di-deploy versi baru (NOT_FOUND), hentikan polling versi tanpa spam error
+      if (err && err.code === 'NOT_FOUND') {
+        versionEndpointSupported = false;
+      }
+    } finally {
+      versionPollInFlight = false;
+    }
   }
 
   function openModal(kicker, title, bodyHtml, options) {
@@ -222,6 +265,16 @@
       for (var i = 0; i < el.superOnlyNodes.length; i++) {
         el.superOnlyNodes[i].classList.toggle('hidden', user.role !== 'super_admin');
       }
+      if (user.role !== 'super_admin' && (state.adminSection === 'users' || state.adminSection === 'audit')) {
+        state.adminSection = 'places-view';
+      }
+      Object.keys(el.sections).forEach(function (k) {
+        el.sections[k].classList.toggle('hidden', k !== state.adminSection);
+      });
+      for (var nb = 0; nb < el.adminNavButtons.length; nb++) {
+        var nBtn = el.adminNavButtons[nb];
+        nBtn.classList.toggle('is-active', nBtn.getAttribute('data-admin-section') === state.adminSection);
+      }
       startTimers();
       loadBootstrapData(false).then(function () {
         if (state.user && state.user.role === 'admin' && state.user.must_change_password) {
@@ -254,6 +307,9 @@
     if (!silent) setLoading(true);
     try {
       var data = await API.apiCall('schedule.bootstrap', { month: state.month });
+      if (data.data_version) {
+        state.dataVersion = String(data.data_version);
+      }
       state.places = data.places || [];
       state.calendarEvents = data.calendar_events || [];
       state.activeUpcomingEvents = data.active_upcoming_events || [];
@@ -558,10 +614,9 @@
   function renderAdminPlacesView(animate) {
     var sec = el.sections['places-view'];
     sec.innerHTML =
-      '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">' +
+      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">' +
         '<div>' +
-          '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">View Per Tempat</h2>' +
-          '<p class="text-sm text-[#5C6B63] mt-0.5">Status live berdasarkan waktu WIB. Acara selesai otomatis hilang dari tampilan ini.</p>' +
+          '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">Agenda Mangkunegaran</h2>' +
         '</div>' +
         '<button type="button" class="mn-btn-primary" id="pv-add-event-btn">+ Tambah Acara</button>' +
       '</div>' +
@@ -765,8 +820,8 @@
     sec.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">' +
         '<div>' +
-          '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">Agenda MN</h2>' +
-          '<p class="text-sm text-[#5C6B63] mt-0.5">Kelola jadwal acara per tempat dengan pengecekan anti-bentrok otomatis.</p>' +
+          '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">Daftar Agenda Mangkunegaran</h2>' +
+          '<p class="text-sm text-[#5C6B63] mt-0.5">Kelola Jadwal Mangkunegaran</p>' +
         '</div>' +
         '<button type="button" class="mn-btn-primary" id="ag-add-btn">+ Tambah Acara</button>' +
       '</div>' +
@@ -891,7 +946,7 @@
               '<input id="ev-f-end-time" type="time" class="mn-input tabular-nums" value="' + U.escapeHtml(ev.is_full_day ? '' : (ev.jam_selesai || '')) + '">' +
             '</div>' +
           '</div>' +
-          '<p class="text-[0.72rem] text-[#5C6B63]">Kosongkan kedua kolom jam jika acara berlangsung <strong>Sehari Penuh</strong>. Batas jam persis (mis. selesai 12:00 &amp; mulai 12:00) diperbolehkan.</p>' +
+          '<p class="text-[0.72rem] text-[#5C6B63]">Kosongkan kedua kolom jam jika acara berlangsung <strong>Sehari Penuh</strong>.</p>' +
         '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div>' +
@@ -900,7 +955,7 @@
           '</div>' +
           '<div>' +
             '<label class="block text-xs font-semibold text-[#36453E] mb-1">Kontak / CP *</label>' +
-            '<input id="ev-f-cp" type="text" class="mn-input tabular-nums" maxlength="60" required placeholder="08xxxxxxxxxx" value="' + U.escapeHtml(ev.cp || '') + '">' +
+            '<input id="ev-f-cp" type="tel" inputmode="numeric" class="mn-input tabular-nums" maxlength="14" pattern="^0[0-9]{5,13}$" title="Harus berupa angka diawali 0 (6–14 digit)" required placeholder="08xxxxxxxxxx" value="' + U.escapeHtml(ev.cp || '') + '">' +
           '</div>' +
         '</div>' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
@@ -981,6 +1036,11 @@
     });
     updateClientConflictHint();
 
+    var cpInput = form.querySelector('#ev-f-cp');
+    cpInput.addEventListener('input', function () {
+      this.value = this.value.replace(/\D/g, '').slice(0, 14);
+    });
+
     form.querySelector('#ev-f-cancel').addEventListener('click', function () { closeModal(); });
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -988,6 +1048,13 @@
       var eTime = eTimeInput.value;
       if ((sTime && !eTime) || (!sTime && eTime)) {
         U.showToast('Isi jam mulai dan jam selesai keduanya, atau kosongkan keduanya untuk Sehari Penuh.', 'error');
+        return;
+      }
+
+      var cpVal = cpInput.value.trim();
+      if (!/^0\d{5,13}$/.test(cpVal)) {
+        U.showToast('Kontak / CP harus berupa angka dengan awalan 0 dan maksimal 14 digit.', 'error');
+        cpInput.focus();
         return;
       }
 
@@ -999,7 +1066,7 @@
         jam_mulai: sTime,
         jam_selesai: eTime,
         penanggung_jawab: form.querySelector('#ev-f-pj').value.trim(),
-        cp: form.querySelector('#ev-f-cp').value.trim(),
+        cp: cpVal,
         jenis_peserta: pesertaSelect.value,
         jumlah_peserta: pesertaSelect.value === 'Undangan' ? jumlahInput.value : ''
       };
@@ -1250,7 +1317,7 @@
     sec.innerHTML =
       '<div class="mb-5">' +
         '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">Laporan PDF Bulanan</h2>' +
-        '<p class="text-sm text-[#5C6B63] mt-0.5">Format tabel kronologis A4 Landscape ber-kop Pura Mangkunegaran dengan data lengkap (PJ, CP, &amp; Jumlah Peserta Undangan).</p>' +
+        '<p class="text-sm text-[#5C6B63] mt-0.5">Format tabel A4 Landscape dengan kop Mangkunegaran berisi data lengkap (PJ, CP, &amp; Jumlah Peserta Undangan).</p>' +
       '</div>' +
       '<div class="mn-card p-5 sm:p-6 max-w-2xl space-y-4">' +
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">' +
@@ -1867,7 +1934,11 @@
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && API.getSession() && !state.modalLocked) {
-        loadBootstrapData(true);
+        if (versionEndpointSupported) {
+          checkScheduleVersion();
+        } else {
+          loadBootstrapData(true);
+        }
       }
     });
   }

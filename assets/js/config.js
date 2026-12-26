@@ -4,7 +4,8 @@
  */
 window.MN_CONFIG = {
   GAS_WEB_APP_URL: 'https://script.google.com/macros/s/AKfycbyo9YMi4qFqBY3NlEVzHoM--TWHHOIszZI_Qp4EIqCFBvm-dVC_TCBlEp4-E0ZsASXFiQ/exec',
-  AUTO_REFRESH_MS: 60 * 1000,         // Tarik data terbaru dari GAS tiap 60 detik
+  AUTO_REFRESH_MS: 3 * 60 * 1000,     // Silent refresh penuh dari GAS tiap 3 menit
+  VERSION_POLL_MS: 10 * 1000,         // Cek ringan versi data tiap 10 detik (auto-refresh saat ada CRUD)
   LIVE_TICK_MS: 30 * 1000,            // Evaluasi status live lokal tiap 30 detik
   IDLE_TIMEOUT_MS: 45 * 60 * 1000,    // Auto-logout jika tidak aktif 45 menit
   SOON_THRESHOLD_MS: 60 * 60 * 1000,  // Badge "Segera Dimulai" <= 60 menit sebelum mulai
