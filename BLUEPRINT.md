@@ -29,8 +29,7 @@ Aplikasi web untuk mengelola, memantau, dan menjadwalkan berbagai acara pada tia
 ```mermaid
 flowchart LR
     subgraph Client["Frontend (GitHub Pages - jemprot-lab)"]
-        IDX["index.html (Login + Role: view_only)"]
-        ADM["abdidalem.html (Login + Role: admin / super_admin)"]
+        IDX["index.html (1 Pintu Masuk: view_only / admin / super_admin)"]
     end
 
     subgraph Backend["Google Apps Script (Container-Bound Web App)"]
@@ -50,7 +49,6 @@ flowchart LR
     end
 
     IDX -->|"POST + Session Token"| API
-    ADM -->|"POST + Session Token"| API
     API --> AUTH
     AUTH --> PROPS
     AUTH --> U
@@ -71,22 +69,20 @@ flowchart LR
 | **Frontend Structure** | Static HTML5 + Vanilla JavaScript (ES6 Modular) | Tanpa *build step* (`npm build`), ringan, mudah dirawat, langsung jalan di GitHub Pages. |
 | **Styling** | Tailwind CSS (CDN) + Custom CSS Tema Pareanom | Cepat, konsisten, responsif (HP, tablet, desktop, layar monitor). |
 | **Animasi & Loading UX** | **Motion** (CDN) | Animasi transisi tab, modal, dan kartu yang halus & ringan *(tanpa Skeleton Loading, tanpa GSAP+ScrollTrigger, dan tanpa Lenis)*. |
-| **PDF Generator** | `jsPDF` + `jsPDF-AutoTable` (CDN) | Generate laporan tabel kronologis A4 langsung di browser `abdidalem.html` dengan cepat dan rapi. |
+| **PDF Generator** | `jsPDF` + `jsPDF-AutoTable` (CDN, *lazy-load*) | Dimuat hanya saat role `admin`/`super_admin` mengunduh laporan tabel kronologis A4. |
 | **Backend API** | Google Apps Script (Container-Bound Web App) | Terhubung langsung ke Spreadsheet, mendukung *custom menu* toolbar untuk reset password darurat, `Execute as: Me`. |
 | **Database** | Google Spreadsheet (Akses: **Privat / Restricted**) | Tidak dapat dibaca publik secara langsung; seluruh akses baca/tulis wajib melewati API GAS. |
 | **Secret Storage** | `PropertiesService.getScriptProperties()` | Menyimpan `PEPPER` rahasia terpisah dari file Spreadsheet. |
 | **Session Cache** | `CacheService.getScriptCache()` + fallback Sheet `Sessions` | Validasi token cepat sekaligus tetap konsisten saat cache kadaluarsa/reset. |
 
-### 2.3 Pemisahan Dua Halaman Utama
-1. **`index.html` — Portal Informasi (`view_only`)**
-   - Wajib login sebelum menampilkan data apa pun.
-   - Jika pengguna `admin` atau `super_admin` login di `index.html`, sistem otomatis mengarahkan ke `abdidalem.html` (atau menyediakan tombol langsung menuju dashboard admin).
+### 2.3 Satu Pintu Masuk (`index.html`) Berbasis Role
+Seluruh pengguna login melalui satu halaman **`index.html`** dengan tampilan kartu login minimalis (*logo emas, "Pura Mangkunegaran · Surakarta", "Jadwal Acara", Username, Password, tombol "Masuk"*). Setelah login berhasil, tampilan otomatis menyesuaikan role dari server GAS:
+1. **Role `view_only`**
    - Hanya menampilkan **View Per Tempat** & **View Kalender** dengan informasi terbatas (**Nama Acara, Tempat, Tanggal, Jam/Full Day, Jenis Peserta: `Umum`/`Undangan`**).
-   - Tidak menampilkan Nama PJ, Nomor HP/CP, Jumlah Peserta Undangan, tidak ada tombol edit, dan tidak ada Download PDF.
-2. **`abdidalem.html` — Dashboard Operasional (`admin` & `super_admin`)**
-   - Wajib login; akun `view_only` yang mencoba masuk otomatis ditolak dan diarahkan kembali ke `index.html`.
-   - Menampilkan menu terpisah:
-     - **Beranda / View Per Tempat** (dengan status live & info lengkap).
+   - Server GAS tidak pernah mengirim Nama PJ, Nomor HP/CP, maupun Jumlah Peserta Undangan; tidak ada fitur edit dan tidak ada Download PDF.
+2. **Role `admin` & `super_admin`**
+   - Menampilkan dashboard lengkap dengan menu terpisah:
+     - **View Per Tempat** (dengan status live & info lengkap).
      - **Kalender Bulanan** (acara selesai tetap tampil, klik acara untuk detail lengkap / edit).
      - **Agenda MN** (CRUD acara, filter pencarian, & deteksi anti-bentrok).
      - **Pengaturan Tempat** (CRUD master tempat acara — dipisah dari Agenda MN).
@@ -104,7 +100,7 @@ Seluruh otorisasi diverifikasi **ulang di sisi server GAS** pada setiap panggila
 | Fitur / Akses | `view_only` | `admin` | `super_admin` |
 |---|:---:|:---:|:---:|
 | Akses tanpa login (Publik) | Ditolak | Ditolak | Ditolak |
-| Halaman utama | `index.html` | `abdidalem.html` | `abdidalem.html` |
+| Halaman utama | `index.html` (mode ringkas) | `index.html` (dashboard) | `index.html` (dashboard) |
 | View Per Tempat (acara selesai hilang, status live) | Ya | Ya | Ya |
 | View Kalender (acara selesai tetap tampil) | Ya | Ya | Ya |
 | Lihat Jenis Peserta (`Umum` / `Undangan`) | Ya | Ya | Ya |
@@ -408,7 +404,7 @@ Kode error standar (`error.code`): `UNAUTHORIZED`, `SESSION_EXPIRED`, `FORBIDDEN
   - `assets/img/logo-mangkunegaran.svg` (`83×56`, warna emas `#D3BC5F`) — logo bertumpuk untuk halaman login, favicon, dan kop laporan PDF.
   - `assets/img/logo-mangkunegaran-horizontal.svg` (`241×48`, emas `#D3BC5F` + teks `white`) — logo horizontal wajib di atas navbar hijau Pareanom `#0F4C3A`.
   - `assets/img/pendopo-ageng.jpg` (`2880×1476`, ~221 KB) — foto Pendhapa Ageng Pura Mangkunegaran untuk latar panel login & hero banner/header.
-  - **Installable Web App Manifest (Point 7):** `manifest.json` (`index.html`) dan `manifest-admin.json` (`abdidalem.html`) dilengkapi ikon PNG resmi di atas latar `#0F4C3A` (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) serta `viewport-fit=cover` & safe-area padding agar aplikasi dapat dipasang ke layar utama HP Android/iPhone.
+  - **Installable Web App Manifest (Point 7):** `manifest.json` (`index.html`) dilengkapi ikon PNG resmi di atas latar `#0F4C3A` (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`) serta `viewport-fit=cover` & safe-area padding agar aplikasi dapat dipasang ke layar utama HP Android/iPhone.
 
 ---
 
@@ -418,15 +414,13 @@ Kode error standar (`error.code`): `UNAUTHORIZED`, `SESSION_EXPIRED`, `FORBIDDEN
 /home/jemprot/ProductJP/Mangkunegaran/
 ├── BLUEPRINT.md                     # Dokumen arsitektur ini
 ├── PANDUAN_SETUP_GAS.md             # Panduan setup Spreadsheet privat, Custom Menu & deploy GAS
-├── index.html                       # Portal Login & Tampilan view_only
-├── abdidalem.html                   # Portal Login & Dashboard admin / super_admin
-├── manifest.json                    # Web App Manifest untuk index.html (install ke layar utama HP)
-├── manifest-admin.json              # Web App Manifest untuk abdidalem.html (install ke layar utama HP)
+├── index.html                       # Satu pintu masuk Login & UI otomatis sesuai role (view_only/admin/super_admin)
+├── manifest.json                    # Web App Manifest (install ke layar utama HP)
 ├── assets/
 │   ├── img/
 │   │   ├── logo-mangkunegaran.svg             # Logo resmi bertumpuk (login, favicon, kop PDF)
 │   │   ├── logo-mangkunegaran-horizontal.svg  # Logo resmi horizontal (header / navbar)
-│   │   ├── pendopo-ageng.jpg                  # Foto Pendhapa Ageng (panel login & hero banner)
+│   │   ├── pendopo-ageng.jpg                  # Foto Pendhapa Ageng (panel login)
 │   │   ├── icon-192.png                       # Ikon Web App 192x192 (latar Pareanom #0F4C3A)
 │   │   ├── icon-512.png                       # Ikon Web App 512x512 (latar Pareanom #0F4C3A)
 │   │   └── apple-touch-icon.png               # Ikon iOS Home Screen 180x180
@@ -439,9 +433,8 @@ Kode error standar (`error.code`): `UNAUTHORIZED`, `SESSION_EXPIRED`, `FORBIDDEN
 │       ├── animations.js            # Helper animasi ringan berbasis Motion
 │       ├── view-places.js           # Renderer kartu View Per Tempat + auto-refresh status live
 │       ├── view-calendar.js         # Renderer View Kalender bulanan + modal detail acara
-│       ├── pdf-export.js            # Generator PDF A4 bulanan (jsPDF + AutoTable) khusus abdidalem
-│       ├── app-viewer.js            # Controller utama index.html (view_only)
-│       └── app-admin.js             # Controller utama abdidalem.html (admin & super_admin)
+│       ├── pdf-export.js            # Generator PDF A4 bulanan (lazy-load khusus admin/super_admin)
+│       └── app.js                   # Controller tunggal index.html (view_only, admin & super_admin)
 └── gas/
     ├── Code.gs                      # doGet/doPost router, API endpoints, validation, LockService
     ├── Auth.gs                      # HMAC-SHA256+salt+pepper, token hash, RBAC, lockout, AuditLog

@@ -1,13 +1,11 @@
 /**
- * app-admin.js — Controller Dashboard Abdi Dalem (admin & super_admin)
- * Fitur:
- *   - View Per Tempat (live WIB, tanpa badge "Mendatang", selesai auto-hide)
- *   - Kalender Bulanan (acara selesai tetap tampil)
- *   - Agenda MN (CRUD, multi-hari, Full Day, Umum/Undangan + jumlah, anti-bentrok)
- *   - Pengaturan Tempat (menu terpisah CRUD nama, warna, status)
- *   - Laporan PDF Bulanan A4 Landscape
- *   - Pengaturan Akun (ganti password sendiri khusus admin; super_admin via GAS)
- *   - Kelola Akun & Audit Log / Sesi (khusus super_admin)
+ * app.js — Controller Tunggal Sistem Penjadwalan & Informasi Acara Pura Mangkunegaran
+ * Satu pintu masuk (index.html) untuk 3 role dengan otorisasi & filtering server-side GAS:
+ *   - view_only   : View Per Tempat & View Kalender (tanpa PJ/CP/Jumlah Peserta, tanpa CRUD/PDF)
+ *   - admin       : Dashboard penuh (+ ganti password sendiri)
+ *   - super_admin : Dashboard penuh + Kelola Akun & Audit Log/Sesi (password super_admin via GAS)
+ *
+ * Pustaka jsPDF / AutoTable / pdf-export.js di-lazy-load hanya saat admin/super_admin mengunduh PDF.
  */
 (function () {
   'use strict';
@@ -19,7 +17,8 @@
 
   var state = {
     user: null,
-    activeSection: 'places-view',
+    viewerTab: 'places',
+    adminSection: 'places-view',
     month: U.getCurrentMonthWib(),
     agendaMonth: U.getCurrentMonthWib(),
     agendaPlaceFilter: '',
@@ -41,34 +40,48 @@
   var clockTimer = null;
   var liveTickTimer = null;
   var refreshTimer = null;
+  var pdfLibsPromise = null;
   var el = {};
 
   function bindElements() {
-    el.loginView = document.getElementById('admin-login-view');
-    el.appView = document.getElementById('admin-app-view');
-    el.configWarning = document.getElementById('admin-config-warning');
-    el.loginAlert = document.getElementById('admin-login-alert');
-    el.loginForm = document.getElementById('admin-login-form');
-    el.username = document.getElementById('admin-username');
-    el.password = document.getElementById('admin-password');
-    el.togglePwd = document.getElementById('admin-toggle-pwd');
-    el.loginBtn = document.getElementById('admin-login-btn');
+    el.loginView = document.getElementById('login-view');
+    el.configWarning = document.getElementById('config-warning');
+    el.loginAlert = document.getElementById('login-alert');
+    el.loginForm = document.getElementById('login-form');
+    el.loginUsername = document.getElementById('login-username');
+    el.loginPassword = document.getElementById('login-password');
+    el.loginTogglePwd = document.getElementById('login-toggle-pwd');
+    el.loginBtn = document.getElementById('login-btn');
 
-    el.liveClock = document.getElementById('admin-live-clock');
-    el.userName = document.getElementById('admin-user-name');
-    el.userRole = document.getElementById('admin-user-role');
-    el.lastSync = document.getElementById('admin-last-sync');
-    el.refreshBtn = document.getElementById('admin-refresh-btn');
-    el.logoutBtn = document.getElementById('admin-logout-btn');
+    // Viewer shell
+    el.viewerApp = document.getElementById('viewer-app-view');
+    el.viewerLiveClock = document.getElementById('viewer-live-clock');
+    el.viewerLiveClockMobile = document.getElementById('viewer-live-clock-mobile');
+    el.viewerUserName = document.getElementById('viewer-user-name');
+    el.viewerLastSync = document.getElementById('viewer-last-sync');
+    el.viewerLastSyncMobile = document.getElementById('viewer-last-sync-mobile');
+    el.viewerRefreshBtn = document.getElementById('viewer-refresh-btn');
+    el.viewerLogoutBtn = document.getElementById('viewer-logout-btn');
+    el.viewerLoading = document.getElementById('viewer-loading');
+    el.viewerTabPlaces = document.getElementById('viewer-tab-places');
+    el.viewerTabCalendar = document.getElementById('viewer-tab-calendar');
+    el.viewerTabButtons = document.querySelectorAll('[data-viewer-tab]');
 
-    el.sidebar = document.getElementById('admin-sidebar');
-    el.sidebarBackdrop = document.getElementById('admin-sidebar-backdrop');
-    el.mobileMenuBtn = document.getElementById('admin-mobile-menu-btn');
-    el.sidebarCloseBtn = document.getElementById('admin-sidebar-close');
-    el.navButtons = document.querySelectorAll('[data-admin-section]');
+    // Admin shell
+    el.adminApp = document.getElementById('admin-app-view');
+    el.adminLiveClock = document.getElementById('admin-live-clock');
+    el.adminUserName = document.getElementById('admin-user-name');
+    el.adminUserRole = document.getElementById('admin-user-role');
+    el.adminLastSync = document.getElementById('admin-last-sync');
+    el.adminRefreshBtn = document.getElementById('admin-refresh-btn');
+    el.adminLogoutBtn = document.getElementById('admin-logout-btn');
+    el.adminSidebar = document.getElementById('admin-sidebar');
+    el.adminSidebarBackdrop = document.getElementById('admin-sidebar-backdrop');
+    el.adminMobileMenuBtn = document.getElementById('admin-mobile-menu-btn');
+    el.adminSidebarCloseBtn = document.getElementById('admin-sidebar-close');
+    el.adminNavButtons = document.querySelectorAll('[data-admin-section]');
     el.superOnlyNodes = document.querySelectorAll('[data-super-only]');
-
-    el.loading = document.getElementById('admin-loading');
+    el.adminLoading = document.getElementById('admin-loading');
     el.sections = {
       'places-view': document.getElementById('sec-places-view'),
       'calendar-view': document.getElementById('sec-calendar-view'),
@@ -80,12 +93,17 @@
       'audit': document.getElementById('sec-audit')
     };
 
-    el.modal = document.getElementById('admin-modal');
-    el.modalPanel = document.getElementById('admin-modal-panel');
-    el.modalKicker = document.getElementById('admin-modal-kicker');
-    el.modalTitle = document.getElementById('admin-modal-title');
-    el.modalBody = document.getElementById('admin-modal-body');
-    el.modalClose = document.getElementById('admin-modal-close');
+    // Shared Modal
+    el.modal = document.getElementById('app-modal');
+    el.modalPanel = document.getElementById('app-modal-panel');
+    el.modalKicker = document.getElementById('app-modal-kicker');
+    el.modalTitle = document.getElementById('app-modal-title');
+    el.modalBody = document.getElementById('app-modal-body');
+    el.modalClose = document.getElementById('app-modal-close');
+  }
+
+  function isAdminRole() {
+    return state.user && (state.user.role === 'admin' || state.user.role === 'super_admin');
   }
 
   function isSuperAdmin() {
@@ -104,11 +122,11 @@
 
   function toggleMobileSidebar(open) {
     if (open) {
-      el.sidebar.classList.remove('-translate-x-full');
-      el.sidebarBackdrop.classList.remove('hidden');
+      el.adminSidebar.classList.remove('-translate-x-full');
+      el.adminSidebarBackdrop.classList.remove('hidden');
     } else {
-      el.sidebar.classList.add('-translate-x-full');
-      el.sidebarBackdrop.classList.add('hidden');
+      el.adminSidebar.classList.add('-translate-x-full');
+      el.adminSidebarBackdrop.classList.add('hidden');
     }
   }
 
@@ -120,23 +138,41 @@
   }
 
   function updateClock() {
-    if (el.liveClock) el.liveClock.textContent = U.formatLiveClockWib(U.getNowMs());
+    var txt = U.formatLiveClockWib(U.getNowMs());
+    if (isAdminRole()) {
+      if (el.adminLiveClock) el.adminLiveClock.textContent = txt;
+    } else {
+      if (el.viewerLiveClock) el.viewerLiveClock.textContent = txt;
+      if (el.viewerLiveClockMobile) el.viewerLiveClockMobile.textContent = txt;
+    }
   }
 
   function updateLastSyncLabel() {
-    if (!state.lastSyncIso || !el.lastSync) return;
+    if (!state.lastSyncIso) return;
     var p = U.getWibParts(Date.parse(state.lastSyncIso));
-    el.lastSync.textContent = 'Sinkronisasi ' + p.timeStr + ' WIB';
+    var viewerText = 'Diperbarui ' + p.timeStr + ' WIB';
+    var adminText = 'Sinkronisasi ' + p.timeStr + ' WIB';
+    if (el.viewerLastSync) el.viewerLastSync.textContent = viewerText;
+    if (el.viewerLastSyncMobile) el.viewerLastSyncMobile.textContent = viewerText;
+    if (el.adminLastSync) el.adminLastSync.textContent = adminText;
   }
 
   function startTimers() {
     stopTimers();
     updateClock();
     clockTimer = setInterval(updateClock, 1000);
+
     liveTickTimer = setInterval(function () {
-      if (state.activeSection === 'places-view') renderPlacesView(false);
-      else if (state.activeSection === 'calendar-view') renderCalendarView();
+      if (!state.user) return;
+      if (isAdminRole()) {
+        if (state.adminSection === 'places-view') renderAdminPlacesView(false);
+        else if (state.adminSection === 'calendar-view') renderAdminCalendarView();
+      } else {
+        if (state.viewerTab === 'places') renderViewerPlaces(false);
+        else renderViewerCalendar();
+      }
     }, CFG.LIVE_TICK_MS);
+
     refreshTimer = setInterval(function () {
       if (document.visibilityState === 'visible' && API.getSession() && !state.modalLocked) {
         loadBootstrapData(true);
@@ -147,7 +183,7 @@
   function openModal(kicker, title, bodyHtml, options) {
     var opts = options || {};
     state.modalLocked = Boolean(opts.locked);
-    el.modalPanel.style.maxWidth = opts.maxWidth || '42rem';
+    el.modalPanel.style.maxWidth = opts.maxWidth || (isAdminRole() ? '42rem' : '32rem');
     el.modalKicker.textContent = kicker || '';
     el.modalTitle.textContent = title || '';
     el.modalBody.innerHTML = bodyHtml;
@@ -167,62 +203,50 @@
     stopTimers();
     closeModal(true);
     state.user = null;
-    el.appView.classList.add('hidden');
+    el.viewerApp.classList.add('hidden');
+    el.adminApp.classList.add('hidden');
     el.loginView.classList.remove('hidden');
     el.configWarning.classList.toggle('hidden', API.isConfigured());
     showLoginAlert(message || '');
   }
 
-  function showAppScreen(user) {
+  function showAuthenticatedShell(user) {
     state.user = user;
     el.loginView.classList.add('hidden');
-    el.appView.classList.remove('hidden');
-    el.userName.textContent = user.nama_lengkap || user.username;
-    el.userRole.textContent = user.role === 'super_admin' ? 'Super Admin' : 'Admin';
 
-    for (var i = 0; i < el.superOnlyNodes.length; i++) {
-      el.superOnlyNodes[i].classList.toggle('hidden', !isSuperAdmin());
-    }
-
-    startTimers();
-    loadBootstrapData(false).then(function () {
-      // Paksa ganti password hanya untuk role `admin` (bukan super_admin)
-      if (state.user && state.user.role === 'admin' && state.user.must_change_password) {
-        openForceChangePasswordModal();
+    if (user.role === 'admin' || user.role === 'super_admin') {
+      el.viewerApp.classList.add('hidden');
+      el.adminApp.classList.remove('hidden');
+      el.adminUserName.textContent = user.nama_lengkap || user.username;
+      el.adminUserRole.textContent = user.role === 'super_admin' ? 'Super Admin' : 'Admin';
+      for (var i = 0; i < el.superOnlyNodes.length; i++) {
+        el.superOnlyNodes[i].classList.toggle('hidden', user.role !== 'super_admin');
       }
-    });
+      startTimers();
+      loadBootstrapData(false).then(function () {
+        if (state.user && state.user.role === 'admin' && state.user.must_change_password) {
+          openForceChangePasswordModal();
+        }
+      });
+    } else {
+      el.adminApp.classList.add('hidden');
+      el.viewerApp.classList.remove('hidden');
+      el.viewerUserName.textContent = user.nama_lengkap || user.username;
+      startTimers();
+      loadBootstrapData(false);
+    }
   }
 
   function setLoading(isLoading) {
-    el.loading.classList.toggle('hidden', !isLoading);
-    Object.keys(el.sections).forEach(function (k) {
-      el.sections[k].classList.toggle('hidden', isLoading || k !== state.activeSection);
-    });
-  }
-
-  function switchSection(section) {
-    if ((section === 'users' || section === 'audit') && !isSuperAdmin()) return;
-    state.activeSection = section;
-    toggleMobileSidebar(false);
-
-    for (var i = 0; i < el.navButtons.length; i++) {
-      var btn = el.navButtons[i];
-      btn.classList.toggle('is-active', btn.getAttribute('data-admin-section') === section);
-    }
-
-    Object.keys(el.sections).forEach(function (k) {
-      el.sections[k].classList.toggle('hidden', k !== section);
-    });
-
-    renderCurrentSection(true);
-    ANIM.animateTabPanel(el.sections[section]);
-
-    if (section === 'agenda' && state.agendaMonth !== state.month) {
-      loadAgendaMonth(state.agendaMonth);
-    } else if (section === 'users' && isSuperAdmin()) {
-      loadUsers();
-    } else if (section === 'audit' && isSuperAdmin()) {
-      loadAuditAndSessions();
+    if (isAdminRole()) {
+      el.adminLoading.classList.toggle('hidden', !isLoading);
+      Object.keys(el.sections).forEach(function (k) {
+        el.sections[k].classList.toggle('hidden', isLoading || k !== state.adminSection);
+      });
+    } else {
+      el.viewerLoading.classList.toggle('hidden', !isLoading);
+      el.viewerTabPlaces.classList.toggle('hidden', isLoading || state.viewerTab !== 'places');
+      el.viewerTabCalendar.classList.toggle('hidden', isLoading || state.viewerTab !== 'calendar');
     }
   }
 
@@ -240,11 +264,16 @@
       updateLastSyncLabel();
 
       if (!silent) setLoading(false);
-      renderCurrentSection(!silent);
+      if (isAdminRole()) {
+        renderAdminCurrentSection(!silent);
+      } else {
+        renderViewerPlaces(!silent && state.viewerTab === 'places');
+        renderViewerCalendar();
+      }
     } catch (err) {
       if (!silent) setLoading(false);
       if (err.code !== 'UNAUTHORIZED' && err.code !== 'SESSION_EXPIRED') {
-        U.showToast(err.message || 'Gagal memuat data dari server.', 'error');
+        U.showToast(err.message || 'Gagal memuat jadwal.', 'error');
       }
     }
   }
@@ -255,10 +284,11 @@
       var data = await API.apiCall('events.list', { month: newMonth });
       state.calendarEvents = data.events || [];
       if (state.agendaMonth === newMonth) state.agendaEvents = state.calendarEvents.slice();
-      renderCalendarView();
+      if (isAdminRole()) renderAdminCalendarView();
+      else renderViewerCalendar();
     } catch (err) {
       if (err.code !== 'UNAUTHORIZED' && err.code !== 'SESSION_EXPIRED') {
-        U.showToast(err.message || 'Gagal memuat kalender.', 'error');
+        U.showToast(err.message || 'Gagal memuat kalender bulan tersebut.', 'error');
       }
     }
   }
@@ -268,7 +298,7 @@
     try {
       var data = await API.apiCall('events.list', { month: newMonth });
       state.agendaEvents = data.events || [];
-      if (state.activeSection === 'agenda') renderAgendaSection();
+      if (state.adminSection === 'agenda') renderAgendaSection();
     } catch (err) {
       if (err.code !== 'UNAUTHORIZED' && err.code !== 'SESSION_EXPIRED') {
         U.showToast(err.message || 'Gagal memuat daftar agenda.', 'error');
@@ -276,13 +306,233 @@
     }
   }
 
-  function renderCurrentSection(animate) {
-    switch (state.activeSection) {
+  /* ===================== LAZY LOAD PDF LIBRARIES ======================= */
+  function loadScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[src="' + src + '"]');
+      if (existing) {
+        if (existing.dataset.loaded === '1') {
+          resolve();
+          return;
+        }
+        existing.addEventListener('load', resolve);
+        existing.addEventListener('error', function () { reject(new Error('Gagal memuat skrip: ' + src)); });
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = false;
+      s.addEventListener('load', function () {
+        s.dataset.loaded = '1';
+        resolve();
+      });
+      s.addEventListener('error', function () {
+        reject(new Error('Gagal memuat pustaka PDF. Periksa koneksi internet.'));
+      });
+      document.head.appendChild(s);
+    });
+  }
+
+  function ensurePdfLibrariesLoaded() {
+    if (window.MN_PDF && window.jspdf && window.jspdf.jsPDF) {
+      return Promise.resolve();
+    }
+    if (!pdfLibsPromise) {
+      pdfLibsPromise = loadScriptOnce('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js')
+        .then(function () {
+          return loadScriptOnce('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
+        })
+        .then(function () {
+          return loadScriptOnce('./assets/js/pdf-export.js');
+        })
+        .catch(function (err) {
+          pdfLibsPromise = null;
+          throw err;
+        });
+    }
+    return pdfLibsPromise;
+  }
+
+  /* ======================== SHARED HELPERS ============================= */
+  function buildStatusBadge(status) {
+    if (status.state === 'sedang_berlangsung') {
+      return '<span class="mn-badge-live"><span class="mn-live-dot"></span>Sedang Berlangsung · ' + U.escapeHtml(status.countdownText) + '</span>';
+    }
+    if (status.state === 'segera_dimulai') {
+      return '<span class="mn-badge-soon">Segera Dimulai · ' + U.escapeHtml(status.countdownText) + '</span>';
+    }
+    if (status.state === 'selesai') {
+      return '<span class="mn-badge-done">Selesai</span>';
+    }
+    return '';
+  }
+
+  function detailRow(label, valueHtml) {
+    return (
+      '<div class="flex items-start justify-between gap-3 border-t first:border-t-0 border-[#EAE5D8] pt-2.5 first:pt-0">' +
+        '<span class="text-[#5C6B63] flex-shrink-0">' + U.escapeHtml(label) + '</span>' +
+        '<span class="font-semibold text-[#1E2924] text-right">' + valueHtml + '</span>' +
+      '</div>'
+    );
+  }
+
+  /* ========================= VIEW ONLY SHELL =========================== */
+  function renderViewerPlaces(animate) {
+    window.MN_VIEW_PLACES.render(el.viewerTabPlaces, {
+      places: state.places,
+      events: state.activeUpcomingEvents,
+      nowMs: U.getNowMs(),
+      animate: animate,
+      onEventClick: openViewerEventDetailModal
+    });
+  }
+
+  function renderViewerCalendar() {
+    window.MN_VIEW_CALENDAR.render(el.viewerTabCalendar, {
+      month: state.month,
+      places: state.places,
+      events: state.calendarEvents,
+      selectedPlaceId: state.calPlaceFilter,
+      nowMs: U.getNowMs(),
+      onMonthChange: loadCalendarMonth,
+      onPlaceFilterChange: function (placeId) {
+        state.calPlaceFilter = placeId;
+        renderViewerCalendar();
+      },
+      onDateClick: openViewerDateEventsModal,
+      onEventClick: openViewerEventDetailModal
+    });
+  }
+
+  function switchViewerTab(tabName) {
+    state.viewerTab = tabName;
+    for (var i = 0; i < el.viewerTabButtons.length; i++) {
+      var btn = el.viewerTabButtons[i];
+      btn.classList.toggle('is-active', btn.getAttribute('data-viewer-tab') === tabName);
+    }
+    if (tabName === 'places') {
+      el.viewerTabCalendar.classList.add('hidden');
+      el.viewerTabPlaces.classList.remove('hidden');
+      renderViewerPlaces(false);
+      ANIM.animateTabPanel(el.viewerTabPlaces);
+    } else {
+      el.viewerTabPlaces.classList.add('hidden');
+      el.viewerTabCalendar.classList.remove('hidden');
+      renderViewerCalendar();
+      ANIM.animateTabPanel(el.viewerTabCalendar);
+    }
+  }
+
+  function openViewerEventDetailModal(ev) {
+    var status = U.getEventLiveStatus(ev, U.getNowMs());
+    var color = U.sanitizeHexColor(ev.warna, '#0F4C3A');
+    var pesertaBadge = ev.jenis_peserta === 'Undangan'
+      ? '<span class="mn-badge-undangan">Undangan</span>'
+      : '<span class="mn-badge-umum">Umum</span>';
+
+    var body =
+      '<div class="space-y-4">' +
+        (status.state !== 'terjadwal' ? '<div>' + buildStatusBadge(status) + '</div>' : '') +
+        '<div class="rounded-xl bg-[#FAF7F0] border border-[#E5E0D3] p-4 space-y-2.5 text-sm">' +
+          detailRow('Tempat Acara', '<span class="inline-flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background-color:' + color + ';"></span>' + U.escapeHtml(ev.nama_tempat) + '</span>') +
+          detailRow('Tanggal', U.escapeHtml(U.formatRentangTanggal(ev.tanggal_mulai, ev.tanggal_selesai, true))) +
+          detailRow('Waktu', '<span class="text-[#0F4C3A] tabular-nums">' + U.escapeHtml(U.formatJamAcara(ev)) + '</span>') +
+          detailRow('Peserta Acara', pesertaBadge) +
+        '</div>' +
+        '<div class="flex justify-end">' +
+          '<button type="button" class="mn-btn-secondary" data-modal-done>Tutup</button>' +
+        '</div>' +
+      '</div>';
+
+    openModal('Detail Jadwal Acara', ev.nama_acara, body, { maxWidth: '32rem' });
+    el.modalBody.querySelector('[data-modal-done]').addEventListener('click', function () { closeModal(); });
+  }
+
+  function openViewerDateEventsModal(dateStr, events) {
+    var title = U.formatTanggalId(dateStr, true);
+    if (!events || events.length === 0) {
+      openModal(
+        'Jadwal Tanggal',
+        title,
+        '<div class="py-6 text-center text-sm text-[#5C6B63]">Tidak ada acara terjadwal pada tanggal ini.</div>' +
+        '<div class="flex justify-end"><button type="button" class="mn-btn-secondary" data-modal-done>Tutup</button></div>',
+        { maxWidth: '32rem' }
+      );
+      el.modalBody.querySelector('[data-modal-done]').addEventListener('click', function () { closeModal(); });
+      return;
+    }
+
+    var nowMs = U.getNowMs();
+    var html = '<div class="space-y-2.5">';
+    for (var i = 0; i < events.length; i++) {
+      var ev = events[i];
+      var st = U.getEventLiveStatus(ev, nowMs);
+      var color = U.sanitizeHexColor(ev.warna, '#0F4C3A');
+      var pesertaBadge = ev.jenis_peserta === 'Undangan'
+        ? '<span class="mn-badge-undangan">Undangan</span>'
+        : '<span class="mn-badge-umum">Umum</span>';
+      html +=
+        '<button type="button" class="w-full text-left rounded-xl border border-[#E5E0D3] p-3 hover:bg-[#FAF7F0] transition" style="border-left: 4px solid ' + color + ';" data-date-ev-idx="' + i + '">' +
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="font-semibold text-sm text-[#1E2924]">' + U.escapeHtml(ev.nama_acara) + '</div>' +
+            pesertaBadge +
+          '</div>' +
+          '<div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5C6B63]">' +
+            '<span>' + U.escapeHtml(ev.nama_tempat) + '</span>' +
+            '<span>·</span>' +
+            '<span class="font-semibold text-[#0F4C3A] tabular-nums">' + U.escapeHtml(U.formatJamAcara(ev)) + '</span>' +
+            (st.state !== 'terjadwal' ? buildStatusBadge(st) : '') +
+          '</div>' +
+        '</button>';
+    }
+    html += '</div><div class="flex justify-end mt-4"><button type="button" class="mn-btn-secondary" data-modal-done>Tutup</button></div>';
+
+    openModal('Jadwal Tanggal (' + events.length + ' Acara)', title, html, { maxWidth: '32rem' });
+    var evBtns = el.modalBody.querySelectorAll('[data-date-ev-idx]');
+    for (var b = 0; b < evBtns.length; b++) {
+      evBtns[b].addEventListener('click', function () {
+        var idx = Number(this.getAttribute('data-date-ev-idx'));
+        if (events[idx]) openViewerEventDetailModal(events[idx]);
+      });
+    }
+    el.modalBody.querySelector('[data-modal-done]').addEventListener('click', function () { closeModal(); });
+  }
+
+  /* ========================= ADMIN DASHBOARD =========================== */
+  function switchAdminSection(section) {
+    if (!isAdminRole()) return;
+    if ((section === 'users' || section === 'audit') && !isSuperAdmin()) return;
+    state.adminSection = section;
+    toggleMobileSidebar(false);
+
+    for (var i = 0; i < el.adminNavButtons.length; i++) {
+      var btn = el.adminNavButtons[i];
+      btn.classList.toggle('is-active', btn.getAttribute('data-admin-section') === section);
+    }
+
+    Object.keys(el.sections).forEach(function (k) {
+      el.sections[k].classList.toggle('hidden', k !== section);
+    });
+
+    renderAdminCurrentSection(true);
+    ANIM.animateTabPanel(el.sections[section]);
+
+    if (section === 'agenda' && state.agendaMonth !== state.month) {
+      loadAgendaMonth(state.agendaMonth);
+    } else if (section === 'users' && isSuperAdmin()) {
+      loadUsers();
+    } else if (section === 'audit' && isSuperAdmin()) {
+      loadAuditAndSessions();
+    }
+  }
+
+  function renderAdminCurrentSection(animate) {
+    switch (state.adminSection) {
       case 'places-view':
-        renderPlacesView(animate);
+        renderAdminPlacesView(animate);
         break;
       case 'calendar-view':
-        renderCalendarView();
+        renderAdminCalendarView();
         break;
       case 'agenda':
         renderAgendaSection();
@@ -305,8 +555,7 @@
     }
   }
 
-  /* ======================== 1. VIEW PER TEMPAT ======================== */
-  function renderPlacesView(animate) {
+  function renderAdminPlacesView(animate) {
     var sec = el.sections['places-view'];
     sec.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">' +
@@ -331,8 +580,7 @@
     });
   }
 
-  /* ======================== 2. KALENDER BULANAN ======================== */
-  function renderCalendarView() {
+  function renderAdminCalendarView() {
     var sec = el.sections['calendar-view'];
     sec.innerHTML =
       '<div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-5">' +
@@ -357,24 +605,11 @@
       onMonthChange: loadCalendarMonth,
       onPlaceFilterChange: function (placeId) {
         state.calPlaceFilter = placeId;
-        renderCalendarView();
+        renderAdminCalendarView();
       },
       onDateClick: openAdminDateEventsModal,
       onEventClick: openAdminEventDetailModal
     });
-  }
-
-  function buildStatusBadge(status) {
-    if (status.state === 'sedang_berlangsung') {
-      return '<span class="mn-badge-live"><span class="mn-live-dot"></span>Sedang Berlangsung · ' + U.escapeHtml(status.countdownText) + '</span>';
-    }
-    if (status.state === 'segera_dimulai') {
-      return '<span class="mn-badge-soon">Segera Dimulai · ' + U.escapeHtml(status.countdownText) + '</span>';
-    }
-    if (status.state === 'selesai') {
-      return '<span class="mn-badge-done">Selesai</span>';
-    }
-    return '';
   }
 
   function openAdminEventDetailModal(ev) {
@@ -407,21 +642,8 @@
 
     openModal('Detail Agenda MN', ev.nama_acara, body);
     el.modalBody.querySelector('#ev-det-close').addEventListener('click', function () { closeModal(); });
-    el.modalBody.querySelector('#ev-det-edit').addEventListener('click', function () {
-      openEventFormModal(ev);
-    });
-    el.modalBody.querySelector('#ev-det-del').addEventListener('click', function () {
-      confirmDeleteEvent(ev);
-    });
-  }
-
-  function detailRow(label, valueHtml) {
-    return (
-      '<div class="flex items-start justify-between gap-3 border-t first:border-t-0 border-[#EAE5D8] pt-2.5 first:pt-0">' +
-        '<span class="text-[#5C6B63] flex-shrink-0">' + U.escapeHtml(label) + '</span>' +
-        '<span class="font-semibold text-[#1E2924] text-right">' + valueHtml + '</span>' +
-      '</div>'
-    );
+    el.modalBody.querySelector('#ev-det-edit').addEventListener('click', function () { openEventFormModal(ev); });
+    el.modalBody.querySelector('#ev-det-del').addEventListener('click', function () { confirmDeleteEvent(ev); });
   }
 
   function openAdminDateEventsModal(dateStr, events) {
@@ -476,7 +698,6 @@
     }
   }
 
-  /* =========================== 3. AGENDA MN ============================ */
   function renderAgendaSection() {
     var sec = el.sections.agenda;
     var placeOptions = '<option value="">Semua Tempat</option>';
@@ -500,7 +721,7 @@
 
     var rowsHtml = '';
     if (filtered.length === 0) {
-      rowsHtml = '<tr><td colspan="7" class="text-center py-8 text-[#5C6B63]">Belum ada agenda yang cocok pada bulan ' + U.escapeHtml(U.formatMonthLabel(state.agendaMonth)) + '.</td></tr>';
+      rowsHtml = '<tr><td colspan="6" class="text-center py-8 text-[#5C6B63]">Belum ada agenda yang cocok pada bulan ' + U.escapeHtml(U.formatMonthLabel(state.agendaMonth)) + '.</td></tr>';
     } else {
       var nowMs = U.getNowMs();
       for (var r = 0; r < filtered.length; r++) {
@@ -581,9 +802,7 @@
         '</div>' +
       '</div>';
 
-    sec.querySelector('#ag-add-btn').addEventListener('click', function () {
-      openEventFormModal(null);
-    });
+    sec.querySelector('#ag-add-btn').addEventListener('click', function () { openEventFormModal(null); });
     sec.querySelector('#ag-month-input').addEventListener('change', function () {
       if (this.value) loadAgendaMonth(this.value);
     });
@@ -624,7 +843,6 @@
     var isEdit = Boolean(evOrPrefill && evOrPrefill.id_acara);
     var ev = evOrPrefill || {};
 
-    // Dropdown tempat hanya mengambil tempat aktif (kecuali tempat existing pada mode edit)
     var placeOptions = '<option value="">— Pilih Tempat Acara —</option>';
     for (var i = 0; i < state.places.length; i++) {
       var p = state.places[i];
@@ -643,18 +861,15 @@
     var body =
       '<form id="ev-form" class="space-y-4">' +
         '<div id="ev-conflict-banner" class="hidden rounded-xl border border-red-300 bg-[#FEF3F2] px-3.5 py-2.5 text-xs font-semibold text-[#B42318]"></div>' +
-
         '<div>' +
           '<label class="block text-xs font-semibold text-[#36453E] mb-1">Tempat Acara *</label>' +
           '<select id="ev-f-place" class="mn-select" required>' + placeOptions + '</select>' +
           '<p class="text-[0.72rem] text-[#5C6B63] mt-1">Daftar diambil dari menu Pengaturan Tempat (status aktif).</p>' +
         '</div>' +
-
         '<div>' +
           '<label class="block text-xs font-semibold text-[#36453E] mb-1">Nama Acara *</label>' +
           '<input id="ev-f-name" type="text" class="mn-input" maxlength="160" required placeholder="Contoh: Kirab Budaya / Rapat Koordinasi" value="' + U.escapeHtml(ev.nama_acara || '') + '">' +
         '</div>' +
-
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div>' +
             '<label class="block text-xs font-semibold text-[#36453E] mb-1">Tanggal Mulai *</label>' +
@@ -665,7 +880,6 @@
             '<input id="ev-f-end-date" type="date" class="mn-input tabular-nums" value="' + U.escapeHtml(tglSelesai) + '">' +
           '</div>' +
         '</div>' +
-
         '<div class="rounded-xl bg-[#FAF7F0] border border-[#E5E0D3] p-3.5 space-y-2.5">' +
           '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
             '<div>' +
@@ -679,7 +893,6 @@
           '</div>' +
           '<p class="text-[0.72rem] text-[#5C6B63]">Kosongkan kedua kolom jam jika acara berlangsung <strong>Sehari Penuh</strong>. Batas jam persis (mis. selesai 12:00 &amp; mulai 12:00) diperbolehkan.</p>' +
         '</div>' +
-
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div>' +
             '<label class="block text-xs font-semibold text-[#36453E] mb-1">Penanggung Jawab (PJ) *</label>' +
@@ -690,7 +903,6 @@
             '<input id="ev-f-cp" type="text" class="mn-input tabular-nums" maxlength="60" required placeholder="08xxxxxxxxxx" value="' + U.escapeHtml(ev.cp || '') + '">' +
           '</div>' +
         '</div>' +
-
         '<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">' +
           '<div>' +
             '<label class="block text-xs font-semibold text-[#36453E] mb-1">Peserta Acara *</label>' +
@@ -704,7 +916,6 @@
             '<input id="ev-f-jumlah" type="number" min="1" max="100000" step="1" class="mn-input tabular-nums" placeholder="Contoh: 150" value="' + U.escapeHtml(ev.jumlah_peserta || '') + '">' +
           '</div>' +
         '</div>' +
-
         '<div class="flex justify-end gap-2 pt-3 border-t border-[#EFECE2]">' +
           '<button type="button" class="mn-btn-secondary" id="ev-f-cancel">Batal</button>' +
           '<button type="submit" class="mn-btn-primary" id="ev-f-submit">' + (isEdit ? 'Simpan Perubahan' : 'Simpan Acara') + '</button>' +
@@ -735,7 +946,6 @@
     pesertaSelect.addEventListener('change', syncPesertaVisibility);
 
     function updateClientConflictHint() {
-      // Gabungkan cache acara lokal untuk peringatan cepat (keputusan final tetap di GAS + LockService)
       var poolMap = {};
       var combined = state.calendarEvents.concat(state.agendaEvents, state.activeUpcomingEvents);
       var pool = [];
@@ -847,7 +1057,6 @@
     });
   }
 
-  /* ====================== 4. PENGATURAN TEMPAT ========================= */
   function renderPlacesManageSection() {
     var sec = el.sections['places-manage'];
     var cardsHtml = '';
@@ -893,9 +1102,7 @@
       '</div>' +
       cardsHtml;
 
-    sec.querySelector('#pl-add-btn').addEventListener('click', function () {
-      openPlaceFormModal(null);
-    });
+    sec.querySelector('#pl-add-btn').addEventListener('click', function () { openPlaceFormModal(null); });
 
     var pMap = {};
     for (var m = 0; m < state.places.length; m++) pMap[state.places[m].id_tempat] = state.places[m];
@@ -1029,7 +1236,6 @@
     });
   }
 
-  /* ========================== 5. LAPORAN PDF =========================== */
   function renderPdfSection() {
     var sec = el.sections.pdf;
     var placeOptions = '<option value="">Semua Tempat</option>';
@@ -1086,9 +1292,10 @@
       dlBtn.disabled = true;
       var oldTxt = dlBtn.textContent;
       dlBtn.textContent = 'Menyiapkan PDF...';
-      statusText.textContent = 'Mengambil data ' + U.formatMonthLabel(month) + '...';
+      statusText.textContent = 'Memuat modul PDF & data ' + U.formatMonthLabel(month) + '...';
 
       try {
+        await ensurePdfLibrariesLoaded();
         var data = await API.apiCall('events.list', {
           month: month,
           id_tempat: placeId || undefined
@@ -1111,7 +1318,6 @@
     });
   }
 
-  /* ======================== 6. PENGATURAN AKUN ========================= */
   function renderAccountSection() {
     var sec = el.sections.account;
     if (isSuperAdmin()) {
@@ -1240,12 +1446,11 @@
     });
   }
 
-  /* ================== 7. KELOLA AKUN (SUPER ADMIN ONLY) ================ */
   async function loadUsers() {
     try {
       var data = await API.apiCall('users.list', {});
       state.users = data.users || [];
-      if (state.activeSection === 'users') renderUsersSection();
+      if (state.adminSection === 'users') renderUsersSection();
     } catch (err) {
       if (err.code !== 'UNAUTHORIZED' && err.code !== 'SESSION_EXPIRED') {
         U.showToast(err.message || 'Gagal memuat daftar akun.', 'error');
@@ -1359,7 +1564,7 @@
           '<label class="block text-xs font-semibold text-[#36453E] mb-1">Role *</label>' +
           '<select id="uc-role" class="mn-select">' +
             '<option value="admin">Admin (Abdi Dalem)</option>' +
-            '<option value="view_only">View Only (index.html)</option>' +
+            '<option value="view_only">View Only</option>' +
           '</select>' +
         '</div>' +
         '<div>' +
@@ -1427,7 +1632,7 @@
           user.username,
           '<p class="text-sm text-[#36453E] mb-3">Password baru hanya ditampilkan sekali ini. Catat atau salin untuk diberikan kepada pengguna:</p>' +
           '<div class="rounded-xl bg-[#FAF7F0] border border-[#D3BC5F] p-3 flex items-center justify-between gap-2">' +
-            '<code class="font-mono text-sm font-bold text-[#0F4C3A] break-all" id="ur-shown-pwd">' + U.escapeHtml(newPwd) + '</code>' +
+            '<code class="font-mono text-sm font-bold text-[#0F4C3A] break-all">' + U.escapeHtml(newPwd) + '</code>' +
             '<button type="button" class="mn-btn-secondary !px-3 !py-1 text-xs flex-shrink-0" id="ur-copy">Salin</button>' +
           '</div>' +
           '<div class="flex justify-end mt-5"><button type="button" class="mn-btn-primary" id="ur-done">Selesai</button></div>',
@@ -1476,7 +1681,6 @@
     });
   }
 
-  /* ================ 8. AUDIT LOG & SESI (SUPER ADMIN) ================== */
   async function loadAuditAndSessions() {
     try {
       var res = await Promise.all([
@@ -1485,7 +1689,7 @@
       ]);
       state.sessions = res[0].sessions || [];
       state.auditLogs = res[1].logs || [];
-      if (state.activeSection === 'audit') renderAuditSection();
+      if (state.adminSection === 'audit') renderAuditSection();
     } catch (err) {
       if (err.code !== 'UNAUTHORIZED' && err.code !== 'SESSION_EXPIRED') {
         U.showToast(err.message || 'Gagal memuat audit log.', 'error');
@@ -1578,8 +1782,8 @@
       return;
     }
 
-    var username = el.username.value.trim();
-    var password = el.password.value;
+    var username = el.loginUsername.value.trim();
+    var password = el.loginPassword.value;
     if (!username || !password) {
       showLoginAlert('Username dan password wajib diisi.');
       return;
@@ -1591,18 +1795,9 @@
 
     try {
       var data = await API.apiCall('auth.login', { username: username, password: password }, { skipAuth: true });
-      if (data.user.role !== 'admin' && data.user.role !== 'super_admin') {
-        // Tolak view_only di halaman abdidalem & cabut tokennya
-        API.setSession(data);
-        try { await API.apiCall('auth.logout', {}, { suppressAuthLogout: true }); } catch (ignore) {}
-        API.clearSession();
-        showLoginAlert('Akun ini ber-role View Only. Silakan login melalui Portal View Only (index.html).');
-        return;
-      }
-
       API.setSession(data);
-      el.password.value = '';
-      showAppScreen(data.user);
+      el.loginPassword.value = '';
+      showAuthenticatedShell(data.user);
       U.showToast('Selamat datang, ' + (data.user.nama_lengkap || data.user.username) + '.', 'success');
     } catch (err) {
       showLoginAlert(err.message || 'Username atau password salah.');
@@ -1624,37 +1819,56 @@
   }
 
   function bindEvents() {
-    el.togglePwd.addEventListener('click', function () {
-      var isPwd = el.password.type === 'password';
-      el.password.type = isPwd ? 'text' : 'password';
-      el.togglePwd.textContent = isPwd ? 'Tutup' : 'Lihat';
+    el.loginTogglePwd.addEventListener('click', function () {
+      var isPwd = el.loginPassword.type === 'password';
+      el.loginPassword.type = isPwd ? 'text' : 'password';
+      el.loginTogglePwd.textContent = isPwd ? 'Tutup' : 'Lihat';
     });
 
     el.loginForm.addEventListener('submit', handleLoginSubmit);
-    el.refreshBtn.addEventListener('click', function () {
+
+    // Viewer bindings
+    el.viewerRefreshBtn.addEventListener('click', function () {
       loadBootstrapData(false);
-      if (state.activeSection === 'users' && isSuperAdmin()) loadUsers();
-      else if (state.activeSection === 'audit' && isSuperAdmin()) loadAuditAndSessions();
-      U.showToast('Data diperbarui.', 'info');
+      U.showToast('Jadwal diperbarui.', 'info');
     });
-    el.logoutBtn.addEventListener('click', handleLogout);
-
-    el.mobileMenuBtn.addEventListener('click', function () { toggleMobileSidebar(true); });
-    el.sidebarCloseBtn.addEventListener('click', function () { toggleMobileSidebar(false); });
-    el.sidebarBackdrop.addEventListener('click', function () { toggleMobileSidebar(false); });
-
-    for (var i = 0; i < el.navButtons.length; i++) {
-      el.navButtons[i].addEventListener('click', function () {
-        switchSection(this.getAttribute('data-admin-section'));
+    el.viewerLogoutBtn.addEventListener('click', handleLogout);
+    for (var i = 0; i < el.viewerTabButtons.length; i++) {
+      el.viewerTabButtons[i].addEventListener('click', function () {
+        switchViewerTab(this.getAttribute('data-viewer-tab'));
       });
     }
 
+    // Admin bindings
+    el.adminRefreshBtn.addEventListener('click', function () {
+      loadBootstrapData(false);
+      if (state.adminSection === 'users' && isSuperAdmin()) loadUsers();
+      else if (state.adminSection === 'audit' && isSuperAdmin()) loadAuditAndSessions();
+      U.showToast('Data diperbarui.', 'info');
+    });
+    el.adminLogoutBtn.addEventListener('click', handleLogout);
+    el.adminMobileMenuBtn.addEventListener('click', function () { toggleMobileSidebar(true); });
+    el.adminSidebarCloseBtn.addEventListener('click', function () { toggleMobileSidebar(false); });
+    el.adminSidebarBackdrop.addEventListener('click', function () { toggleMobileSidebar(false); });
+    for (var j = 0; j < el.adminNavButtons.length; j++) {
+      el.adminNavButtons[j].addEventListener('click', function () {
+        switchAdminSection(this.getAttribute('data-admin-section'));
+      });
+    }
+
+    // Modal bindings
     el.modalClose.addEventListener('click', function () { closeModal(); });
     el.modal.addEventListener('click', function (e) {
       if (e.target === el.modal) closeModal();
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !el.modal.classList.contains('hidden')) closeModal();
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && API.getSession() && !state.modalLocked) {
+        loadBootstrapData(true);
+      }
     });
   }
 
@@ -1678,13 +1892,8 @@
 
     try {
       var me = await API.apiCall('auth.me', {});
-      if (me.user.role !== 'admin' && me.user.role !== 'super_admin') {
-        API.clearSession();
-        showLoginScreen('Akun ini ber-role View Only. Silakan gunakan index.html.');
-        return;
-      }
       API.updateSessionUser(me.user);
-      showAppScreen(me.user);
+      showAuthenticatedShell(me.user);
     } catch (err) {
       API.clearSession();
       showLoginScreen('');
