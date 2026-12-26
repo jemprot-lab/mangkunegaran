@@ -1,0 +1,26 @@
+{
+  "name": "Abdi Dalem — Jadwal Pura Mangkunegaran",
+  "short_name": "Abdi Dalem MN",
+  "description": "Dashboard operasional penjadwalan acara, tempat, dan laporan PDF Pura Mangkunegaran.",
+  "start_url": "./abdidalem.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#093226",
+  "theme_color": "#0F4C3A",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./assets/img/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/img/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
