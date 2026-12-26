@@ -271,34 +271,194 @@
     return el;
   }
 
-  function showToast(message, type) {
+  var ALERT_ICON_SVG =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<circle cx="12" cy="12" r="10"/>' +
+      '<line x1="12" y1="8" x2="12" y2="12"/>' +
+      '<line x1="12" y1="16" x2="12.01" y2="16"/>' +
+    '</svg>';
+
+  var TOAST_META = {
+    success: {
+      title: 'Berhasil',
+      duration: 3400,
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>'
+    },
+    error: {
+      title: 'Terjadi Kesalahan',
+      duration: 5000,
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+    },
+    warning: {
+      title: 'Perhatian',
+      duration: 4400,
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+    },
+    info: {
+      title: 'Informasi',
+      duration: 3200,
+      svg: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+    }
+  };
+
+  function showToast(message, type, customTitle) {
     var container = ensureToastContainer();
-    var kind = type === 'error' ? 'error' : (type === 'info' ? 'info' : 'success');
+    var kind = TOAST_META[type] ? type : 'success';
+    var meta = TOAST_META[kind];
+
     var toast = document.createElement('div');
     toast.className = 'mn-toast mn-toast-' + kind;
-    toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    toast.setAttribute('role', kind === 'error' || kind === 'warning' ? 'alert' : 'status');
+    toast.style.setProperty('--toast-duration', meta.duration + 'ms');
 
-    var icon = kind === 'error' ? '⚠' : (kind === 'info' ? 'ℹ' : '✓');
-    var iconSpan = document.createElement('span');
-    iconSpan.textContent = icon;
-    var textSpan = document.createElement('span');
-    textSpan.textContent = message;
-    toast.appendChild(iconSpan);
-    toast.appendChild(textSpan);
+    var iconWrap = document.createElement('div');
+    iconWrap.className = 'mn-toast-icon';
+    iconWrap.innerHTML = meta.svg;
+
+    var contentWrap = document.createElement('div');
+    contentWrap.className = 'mn-toast-content';
+
+    var titleEl = document.createElement('div');
+    titleEl.className = 'mn-toast-title';
+    titleEl.textContent = customTitle || meta.title;
+
+    var msgEl = document.createElement('div');
+    msgEl.className = 'mn-toast-message';
+    msgEl.textContent = String(message || '');
+
+    contentWrap.appendChild(titleEl);
+    contentWrap.appendChild(msgEl);
+
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'mn-toast-close';
+    closeBtn.setAttribute('aria-label', 'Tutup notifikasi');
+    closeBtn.textContent = '×';
+
+    var progress = document.createElement('div');
+    progress.className = 'mn-toast-progress';
+
+    toast.appendChild(iconWrap);
+    toast.appendChild(contentWrap);
+    toast.appendChild(closeBtn);
+    toast.appendChild(progress);
     container.appendChild(toast);
+
+    var removed = false;
+    function dismiss() {
+      if (removed) return;
+      removed = true;
+      clearTimeout(timer);
+      toast.style.transition = 'opacity 0.22s ease, transform 0.22s ease';
+      toast.style.opacity = '0';
+      toast.style.transform = 'translateX(16px)';
+      setTimeout(function () {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 240);
+    }
+
+    closeBtn.addEventListener('click', dismiss);
 
     if (global.MN_ANIM && typeof global.MN_ANIM.animateToastIn === 'function') {
       global.MN_ANIM.animateToastIn(toast);
     }
 
-    setTimeout(function () {
-      toast.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
-      toast.style.opacity = '0';
-      toast.style.transform = 'translateY(8px)';
-      setTimeout(function () {
-        if (toast.parentNode) toast.parentNode.removeChild(toast);
-      }, 260);
-    }, kind === 'error' ? 4800 : 3200);
+    var timer = setTimeout(dismiss, meta.duration);
+  }
+
+  /* =========== Custom Inline Form Validation (No Browser Tooltip) =========== */
+  function getFieldAnchor(inputEl) {
+    if (!inputEl) return null;
+    if (inputEl.parentNode && inputEl.parentNode.classList && inputEl.parentNode.classList.contains('relative')) {
+      return inputEl.parentNode;
+    }
+    return inputEl;
+  }
+
+  function clearFieldError(inputEl) {
+    if (!inputEl) return;
+    inputEl.classList.remove('is-invalid');
+    inputEl.removeAttribute('aria-invalid');
+    var anchor = getFieldAnchor(inputEl);
+    if (anchor && anchor.nextElementSibling && anchor.nextElementSibling.classList && anchor.nextElementSibling.classList.contains('mn-field-error')) {
+      anchor.nextElementSibling.parentNode.removeChild(anchor.nextElementSibling);
+    }
+  }
+
+  function clearFormErrors(formEl) {
+    if (!formEl) return;
+    var invalids = formEl.querySelectorAll('.is-invalid');
+    for (var i = 0; i < invalids.length; i++) {
+      invalids[i].classList.remove('is-invalid');
+      invalids[i].removeAttribute('aria-invalid');
+    }
+    var errs = formEl.querySelectorAll('.mn-field-error');
+    for (var j = 0; j < errs.length; j++) {
+      if (errs[j].parentNode) errs[j].parentNode.removeChild(errs[j]);
+    }
+  }
+
+  function setFieldError(inputEl, message) {
+    if (!inputEl) return;
+    clearFieldError(inputEl);
+    // Paksa restart animasi shake
+    void inputEl.offsetWidth;
+    inputEl.classList.add('is-invalid');
+    inputEl.setAttribute('aria-invalid', 'true');
+
+    var errEl = document.createElement('div');
+    errEl.className = 'mn-field-error';
+    errEl.setAttribute('role', 'alert');
+
+    var iconWrap = document.createElement('span');
+    iconWrap.innerHTML = ALERT_ICON_SVG;
+    var textSpan = document.createElement('span');
+    textSpan.textContent = String(message || 'Isian tidak valid.');
+
+    errEl.appendChild(iconWrap);
+    errEl.appendChild(textSpan);
+
+    var anchor = getFieldAnchor(inputEl);
+    if (anchor && anchor.parentNode) {
+      anchor.parentNode.insertBefore(errEl, anchor.nextSibling);
+    }
+  }
+
+  function attachLiveErrorClear(formEl) {
+    if (!formEl || formEl.dataset.mnLiveClear === '1') return;
+    formEl.dataset.mnLiveClear = '1';
+    formEl.addEventListener('input', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('is-invalid')) {
+        clearFieldError(e.target);
+      }
+    });
+    formEl.addEventListener('change', function (e) {
+      if (e.target && e.target.classList && e.target.classList.contains('is-invalid')) {
+        clearFieldError(e.target);
+      }
+    });
+  }
+
+  function validateRequiredAndRules(formEl, rules) {
+    clearFormErrors(formEl);
+    var firstBad = null;
+    for (var i = 0; i < (rules || []).length; i++) {
+      var rule = rules[i];
+      if (!rule || !rule.el) continue;
+      if (!rule.check()) {
+        setFieldError(rule.el, rule.message);
+        if (!firstBad) firstBad = rule.el;
+      }
+    }
+    if (firstBad) {
+      try {
+        firstBad.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        firstBad.focus({ preventScroll: true });
+      } catch (e) {}
+      showToast('Periksa kembali isian yang ditandai merah.', 'warning', 'Data Belum Sesuai');
+      return false;
+    }
+    return true;
   }
 
   global.MN_UTILS = {
@@ -323,6 +483,11 @@
     shiftMonth: shiftMonth,
     formatDateTimeShort: formatDateTimeShort,
     checkClientConflict: checkClientConflict,
-    showToast: showToast
+    showToast: showToast,
+    clearFieldError: clearFieldError,
+    clearFormErrors: clearFormErrors,
+    setFieldError: setFieldError,
+    attachLiveErrorClear: attachLiveErrorClear,
+    validateRequiredAndRules: validateRequiredAndRules
   };
 })(window);

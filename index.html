@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0F4C3A">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Jadwal MN">
+  <meta name="apple-mobile-web-app-title" content="Jadwal Mangkunegaran">
   <meta name="robots" content="noindex, nofollow">
   <title>Jadwal Acara — Pura Mangkunegaran</title>
 
@@ -45,7 +45,7 @@
 
       <div id="login-alert" class="hidden mb-4 rounded-xl border border-red-300/50 bg-red-900/45 px-3.5 py-2.5 text-xs text-red-100"></div>
 
-      <form id="login-form" class="space-y-4" autocomplete="off">
+      <form id="login-form" class="space-y-4" autocomplete="off" novalidate>
         <div>
           <label for="login-username" class="block text-xs font-semibold uppercase tracking-wider text-[#E6D39A] mb-1.5">Username</label>
           <input
@@ -90,7 +90,7 @@
   <!-- ========================= VIEW ONLY SHELL ============================ -->
   <div id="viewer-app-view" class="hidden min-h-screen flex flex-col">
     <header class="mn-navbar sticky top-0 z-40 safe-top">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <img
             src="./assets/img/logo-mangkunegaran-horizontal.svg"
@@ -132,7 +132,7 @@
     </header>
 
     <main id="viewer-main" class="flex-1 w-full">
-      <div class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 safe-bottom">
+      <div class="w-full p-4 sm:p-6 lg:p-7 safe-bottom">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div class="mn-viewer-tab-bar inline-flex items-center gap-1 p-1 rounded-xl bg-[#EFECE2] border border-[#E2DCCB] w-full sm:w-auto">
             <button type="button" class="mn-tab-btn is-active flex-1 sm:flex-none justify-center" data-viewer-tab="places">
@@ -170,8 +170,9 @@
           <button
             type="button"
             id="admin-mobile-menu-btn"
-            class="lg:hidden p-2 rounded-lg text-white hover:bg-white/15 transition"
+            class="p-2 rounded-lg text-white hover:bg-white/15 transition"
             aria-label="Buka menu navigasi"
+            title="Menu"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
@@ -210,16 +211,16 @@
     </header>
 
     <div class="flex-1 flex relative">
-      <div id="admin-sidebar-backdrop" class="hidden fixed inset-0 z-40 bg-black/45 lg:hidden"></div>
+      <div id="admin-sidebar-backdrop" class="hidden fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px]"></div>
 
       <aside
         id="admin-sidebar"
-        class="fixed lg:sticky top-0 lg:top-[58px] left-0 z-50 lg:z-30 h-dvh lg:h-[calc(100dvh-58px)] w-64 flex-shrink-0 bg-[#F4F0E5] border-r border-[#E2DCCB] p-4 flex flex-col justify-between transform -translate-x-full lg:translate-x-0 transition-transform duration-200 overflow-y-auto safe-top safe-bottom"
+        class="fixed top-0 left-0 z-50 h-dvh w-72 flex-shrink-0 bg-[#F4F0E5] border-r border-[#E2DCCB] shadow-2xl p-4 flex flex-col justify-between transform -translate-x-full transition-transform duration-200 overflow-y-auto safe-top safe-bottom"
       >
         <div class="space-y-5">
-          <div class="flex items-center justify-between lg:hidden pb-3 border-b border-[#E2DCCB]">
+          <div class="flex items-center justify-between pb-3 border-b border-[#E2DCCB]">
             <span class="font-serif-mn text-xl font-bold text-[#0F4C3A]">Menu Abdi Dalem</span>
-            <button type="button" id="admin-sidebar-close" class="p-1.5 rounded-lg text-[#5C6B63] hover:bg-white">✕</button>
+            <button type="button" id="admin-sidebar-close" class="p-1.5 rounded-lg text-[#5C6B63] hover:bg-white" aria-label="Tutup menu">✕</button>
           </div>
 
           <nav class="space-y-1">
@@ -235,6 +236,10 @@
             <button type="button" class="mn-nav-btn" data-admin-section="agenda">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
               Daftar Agenda Mangkunegaran
+            </button>
+            <button type="button" class="mn-nav-btn" id="admin-nav-add-event">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              Tambah Acara
             </button>
             <button type="button" class="mn-nav-btn" data-admin-section="places-manage">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -285,6 +290,77 @@
         <section id="sec-audit" class="hidden"></section>
       </main>
     </div>
+  </div>
+
+  <!-- ===================== LIVE MAGIC LINK (READ-ONLY) ==================== -->
+  <div id="live-app-view" class="hidden min-h-screen flex flex-col">
+    <header class="mn-navbar sticky top-0 z-40 safe-top">
+      <div class="px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <img
+            src="./assets/img/logo-mangkunegaran-horizontal.svg"
+            alt="Pura Mangkunegaran"
+            class="h-8 sm:h-9 w-auto flex-shrink-0"
+          >
+          <span class="mn-live-pill"><span class="mn-live-dot"></span>LIVE</span>
+          <div class="hidden md:block h-7 w-px bg-[#D3BC5F]/40"></div>
+          <div class="hidden md:block min-w-0">
+            <div class="text-[0.68rem] font-semibold uppercase tracking-widest text-[#E6D39A]">Tampilan Live · Hanya Lihat</div>
+            <div id="live-clock" class="text-xs text-white/90 tabular-nums">— WIB</div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+          <div id="live-expiry-badge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D3BC5F]/45 bg-black/20 text-[#F7F1D9] text-xs font-semibold tabular-nums"></div>
+          <button
+            type="button"
+            id="live-refresh-btn"
+            class="px-3 py-1.5 rounded-lg border border-[#D3BC5F]/45 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition inline-flex items-center gap-1.5"
+            title="Muat ulang jadwal"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span class="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+      </div>
+      <div class="md:hidden px-4 pb-2.5 text-[0.72rem] text-[#E6D39A] tabular-nums flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-1.5">
+        <span id="live-clock-mobile">— WIB</span>
+        <span id="live-expiry-mobile" class="text-[#F7F1D9] font-semibold"></span>
+      </div>
+    </header>
+
+    <main id="live-main" class="flex-1 w-full mn-agenda-backdrop">
+      <div class="w-full p-4 sm:p-6 lg:p-7 safe-bottom">
+        <div id="live-header-row" class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
+          <div>
+            <p class="text-[0.68rem] uppercase tracking-[0.22em] font-semibold text-[#E6D39A]">Pura Mangkunegaran</p>
+            <h2 class="font-serif-mn text-3xl sm:text-4xl font-bold text-white leading-tight mt-0.5 drop-shadow-md">Agenda Mangkunegaran</h2>
+          </div>
+          <div id="live-last-sync" class="text-xs text-[#E6D39A] tabular-nums"></div>
+        </div>
+
+        <div id="live-loading" class="hidden py-16 flex flex-col items-center justify-center gap-3 text-sm text-[#E6D39A]">
+          <div class="mn-spinner"></div>
+          <span>Memuat jadwal live...</span>
+        </div>
+
+        <div id="live-places-container"></div>
+
+        <div id="live-expired-card" class="hidden max-w-lg mx-auto my-12 mn-login-card rounded-2xl p-7 sm:p-8 text-center text-white">
+          <div class="mx-auto w-14 h-14 rounded-full border border-[#D3BC5F]/55 bg-[#D3BC5F]/15 flex items-center justify-center text-[#E6D39A] mb-4">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          </div>
+          <h3 class="font-serif-mn text-3xl font-bold text-white">Tautan Live Berakhir</h3>
+          <p id="live-expired-message" class="mt-2 text-sm text-[#E6D39A] leading-relaxed">Masa berlaku Tautan Live (6 jam) telah habis atau tautan sudah dicabut.</p>
+          <div class="mn-gold-rule my-5"></div>
+          <button type="button" id="live-go-login-btn" class="mn-btn-gold w-full">Ke Halaman Login</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="border-t border-[#E5E0D3] bg-[#F5F1E6] py-3.5 px-4 text-center text-xs text-[#5C6B63]">
+      © Pura Mangkunegaran · Tampilan Live Jadwal Acara (Hanya Lihat)
+    </footer>
   </div>
 
   <!-- ============================ SHARED MODAL ============================ -->

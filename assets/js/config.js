@@ -10,6 +10,7 @@ window.MN_CONFIG = {
   IDLE_TIMEOUT_MS: 45 * 60 * 1000,    // Auto-logout jika tidak aktif 45 menit
   SOON_THRESHOLD_MS: 60 * 60 * 1000,  // Badge "Segera Dimulai" <= 60 menit sebelum mulai
   SESSION_STORAGE_KEY: 'mn_session_v1',
+  LIVE_STORAGE_KEY: 'mn_live_link_v1',
   PLACE_COLOR_PRESETS: [
     '#0F4C3A',
     '#1E6B52',

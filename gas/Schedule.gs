@@ -142,13 +142,29 @@ function findConflict_(events, candidate, excludeEventId) {
   return null;
 }
 
+function ensurePlacesUrutanColumn_() {
+  var sheet = getSheet_(SHEET_NAMES_.PLACES);
+  var colIdx = HEADERS_.Places.indexOf('urutan') + 1;
+  var cell = sheet.getRange(1, colIdx);
+  if (cellToStr_(cell.getValue()).trim() !== 'urutan') {
+    cell.setNumberFormat('@');
+    cell.setValue('urutan');
+    cell.setBackground('#0F4C3A');
+    cell.setFontColor('#FFFFFF');
+    cell.setFontWeight('bold');
+  }
+}
+
 function normalizePlaceRow_(row) {
+  var rawUrutan = cellToStr_(row.urutan).trim();
+  var urutanVal = rawUrutan !== '' ? cellToNumber_(rawUrutan, 9999) : (row._rowIndex || 9999);
   return {
     _rowIndex: row._rowIndex,
     id_tempat: cellToStr_(row.id_tempat).trim(),
     nama_tempat: cellToStr_(row.nama_tempat).trim(),
     warna: cellToStr_(row.warna).trim() || '#0F4C3A',
     status: cellToStr_(row.status).trim() || 'aktif',
+    urutan: urutanVal,
     created_at: cellToStr_(row.created_at),
     updated_at: cellToStr_(row.updated_at)
   };
@@ -165,6 +181,7 @@ function readPlacesMap_() {
     map[p.id_tempat] = p;
   }
   list.sort(function(a, b) {
+    if (a.urutan !== b.urutan) return a.urutan - b.urutan;
     return a.nama_tempat.localeCompare(b.nama_tempat);
   });
   return { list: list, map: map };
@@ -222,22 +239,19 @@ function sortEventsChronologically_(events) {
 }
 
 function sanitizePlaceForOutput_(place, role) {
-  if (role === ROLE_.VIEW_ONLY) {
-    return {
-      id_tempat: place.id_tempat,
-      nama_tempat: place.nama_tempat,
-      warna: place.warna,
-      status: place.status
-    };
-  }
-  return {
+  var base = {
     id_tempat: place.id_tempat,
     nama_tempat: place.nama_tempat,
     warna: place.warna,
     status: place.status,
-    created_at: place.created_at,
-    updated_at: place.updated_at
+    urutan: cellToNumber_(place.urutan, 9999)
   };
+  if (role === ROLE_.VIEW_ONLY) {
+    return base;
+  }
+  base.created_at = place.created_at;
+  base.updated_at = place.updated_at;
+  return base;
 }
 
 /**
@@ -385,7 +399,7 @@ function formatConflictMessage_(conflictEv, placeName) {
   var timeText = conflictEv.is_full_day
     ? 'Sehari Penuh'
     : (conflictEv.jam_mulai + '–' + conflictEv.jam_selesai + ' WIB');
-  return 'Jadwal bentrok di ' + placeName + ' dengan "' + conflictEv.nama_acara + '" (' + dateText + ', ' + timeText + ').';
+  return placeName + ' sudah digunakan pada waktu tersebut untuk acara "' + conflictEv.nama_acara + '" (' + dateText + ', ' + timeText + ').';
 }
 
 function handleScheduleBootstrap_(session, payload) {
@@ -659,11 +673,16 @@ function handlePlacesCreate_(session, payload) {
   var valid = validatePlacePayload_(payload);
 
   return withScriptLock_(15000, function() {
+    ensurePlacesUrutanColumn_();
     var placeData = readPlacesMap_();
     var targetLower = valid.nama_tempat.toLowerCase();
+    var maxUrutan = 0;
     for (var i = 0; i < placeData.list.length; i++) {
       if (placeData.list[i].nama_tempat.toLowerCase() === targetLower) {
         throw createApiError_('CONFLICT', 'Nama tempat "' + valid.nama_tempat + '" sudah terdaftar.');
+      }
+      if (placeData.list[i].urutan > maxUrutan && placeData.list[i].urutan < 9000) {
+        maxUrutan = placeData.list[i].urutan;
       }
     }
 
@@ -675,7 +694,8 @@ function handlePlacesCreate_(session, payload) {
       warna: valid.warna,
       status: valid.status,
       created_at: now,
-      updated_at: now
+      updated_at: now,
+      urutan: String(maxUrutan + 1)
     };
     appendPlainTextRow_(SHEET_NAMES_.PLACES, rowObj);
     var newVer = bumpScheduleVersion_();
@@ -707,6 +727,7 @@ function handlePlacesUpdate_(session, payload) {
       }
     }
 
+    ensurePlacesUrutanColumn_();
     var nameChanged = existing.nama_tempat !== valid.nama_tempat;
     var rowObj = {
       id_tempat: idTempat,
@@ -714,7 +735,8 @@ function handlePlacesUpdate_(session, payload) {
       warna: valid.warna,
       status: valid.status,
       created_at: existing.created_at,
-      updated_at: nowWibIso_()
+      updated_at: nowWibIso_(),
+      urutan: String(existing.urutan || existing._rowIndex || 9999)
     };
     setPlainTextRow_(SHEET_NAMES_.PLACES, existing._rowIndex, rowObj);
 
@@ -791,4 +813,102 @@ function handlePlacesDelete_(session, payload) {
     writeAuditLog_(session.username, session.role, 'places.delete', 'place', idTempat, 'Hapus tempat "' + existing.nama_tempat + '"');
     return { deleted: true, id_tempat: idTempat, data_version: newVer };
   });
+}
+
+function handlePlacesReorder_(session, payload) {
+  requireRole_(session, [ROLE_.ADMIN, ROLE_.SUPER_ADMIN]);
+  var orderedIds = Array.isArray(payload.ordered_ids) ? payload.ordered_ids : [];
+  if (orderedIds.length === 0) {
+    throw createApiError_('VALIDATION_ERROR', 'Daftar urutan tempat tidak boleh kosong.');
+  }
+
+  return withScriptLock_(15000, function() {
+    ensurePlacesUrutanColumn_();
+    var placeData = readPlacesMap_();
+    var seen = {};
+    var rank = 1;
+    var now = nowWibIso_();
+
+    for (var i = 0; i < orderedIds.length; i++) {
+      var id = cellToStr_(orderedIds[i]).trim();
+      if (!id || seen[id] || !placeData.map[id]) continue;
+      seen[id] = true;
+      var p = placeData.map[id];
+      p.urutan = rank++;
+      p.updated_at = now;
+      setPlainTextRow_(SHEET_NAMES_.PLACES, p._rowIndex, {
+        id_tempat: p.id_tempat,
+        nama_tempat: p.nama_tempat,
+        warna: p.warna,
+        status: p.status,
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+        urutan: String(p.urutan)
+      });
+    }
+
+    // Tempat lain yang tidak tercantum tetap diletakkan rapi di akhir
+    for (var j = 0; j < placeData.list.length; j++) {
+      var rem = placeData.list[j];
+      if (seen[rem.id_tempat]) continue;
+      rem.urutan = rank++;
+      rem.updated_at = now;
+      setPlainTextRow_(SHEET_NAMES_.PLACES, rem._rowIndex, {
+        id_tempat: rem.id_tempat,
+        nama_tempat: rem.nama_tempat,
+        warna: rem.warna,
+        status: rem.status,
+        created_at: rem.created_at,
+        updated_at: rem.updated_at,
+        urutan: String(rem.urutan)
+      });
+    }
+
+    var newVer = bumpScheduleVersion_();
+    var refreshed = readPlacesMap_();
+    var placesOut = [];
+    for (var k = 0; k < refreshed.list.length; k++) {
+      placesOut.push(sanitizePlaceForOutput_(refreshed.list[k], session.role));
+    }
+
+    writeAuditLog_(session.username, session.role, 'places.reorder', 'place', 'ORDER', 'Mengatur ulang tata letak ' + (rank - 1) + ' tempat');
+    return { data_version: newVer, places: placesOut };
+  });
+}
+
+/**
+ * Bootstrap khusus Live Magic Link (6 jam, strictly read-only).
+ * Hanya mengirim tempat aktif & acara belum selesai tanpa PJ, CP, jumlah peserta, ataupun metadata admin.
+ */
+function handleLiveBootstrap_(liveObj) {
+  var placeData = readPlacesMap_();
+  var allEvents = readAllEvents_();
+  var nowMs = Date.now();
+
+  var placesOut = [];
+  var activePlaceIds = {};
+  for (var i = 0; i < placeData.list.length; i++) {
+    var p = placeData.list[i];
+    if (p.status !== 'aktif') continue;
+    activePlaceIds[p.id_tempat] = true;
+    placesOut.push(sanitizePlaceForOutput_(p, ROLE_.VIEW_ONLY));
+  }
+
+  var activeUpcoming = [];
+  for (var j = 0; j < allEvents.length; j++) {
+    var ev = allEvents[j];
+    if (!activePlaceIds[ev.id_tempat]) continue;
+    var range = computeEventEpochs_(ev);
+    if (range.end > nowMs) {
+      activeUpcoming.push(sanitizeEventForRole_(ev, placeData.map, ROLE_.VIEW_ONLY));
+    }
+  }
+
+  return {
+    id_link: liveObj.id_link,
+    expires_at: liveObj.expires_at,
+    data_version: getScheduleVersion_(),
+    places: placesOut,
+    active_upcoming_events: sortEventsChronologically_(activeUpcoming)
+  };
 }

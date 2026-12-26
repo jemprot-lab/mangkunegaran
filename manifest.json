@@ -1,6 +1,6 @@
 {
   "name": "Jadwal Acara Pura Mangkunegaran",
-  "short_name": "Jadwal MN",
+  "short_name": "Jadwal Mangkunegaran",
   "description": "Sistem penjadwalan dan informasi acara Pura Mangkunegaran.",
   "start_url": "./index.html",
   "scope": "./",

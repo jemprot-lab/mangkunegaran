@@ -15,7 +15,8 @@ var SHEET_NAMES_ = {
   EVENTS: 'Events',
   USERS: 'Users',
   SESSIONS: 'Sessions',
-  AUDIT: 'AuditLog'
+  AUDIT: 'AuditLog',
+  LIVE_LINKS: 'LiveLinks'
 };
 
 var HEADERS_ = {
@@ -25,7 +26,8 @@ var HEADERS_ = {
     'warna',
     'status',
     'created_at',
-    'updated_at'
+    'updated_at',
+    'urutan'
   ],
   Events: [
     'id_acara',
@@ -79,6 +81,14 @@ var HEADERS_ = {
     'target_type',
     'target_id',
     'detail'
+  ],
+  LiveLinks: [
+    'id_link',
+    'token_hash',
+    'created_by',
+    'created_at',
+    'expires_at',
+    'revoked'
   ]
 };
 
@@ -91,6 +101,7 @@ var ROLE_ = {
 var SESSION_IDLE_MS_ = 45 * 60 * 1000;   // 45 menit sliding idle timeout
 var SESSION_MAX_MS_ = 8 * 60 * 60 * 1000; // 8 jam maksimum umur sesi
 var SESSION_TOUCH_MS_ = 5 * 60 * 1000;    // tulis last_active_at ke sheet tiap >= 5 menit
+var LIVE_LINK_TTL_MS_ = 6 * 60 * 60 * 1000; // 6 jam masa berlaku Magic Link Live
 var LOCKOUT_THRESHOLD_ = 5;
 var LOCKOUT_DURATION_MS_ = 15 * 60 * 1000;
 var HASH_ITERATIONS_ = 1000;
@@ -149,6 +160,30 @@ function doPost(e) {
       });
     }
 
+    // Endpoint khusus Live Magic Link (strictly read-only, divalidasi token_hash & TTL 6 jam)
+    if (action === 'live.bootstrap') {
+      var liveObj = validateLiveToken_(cellToStr_(payload.live_token).trim());
+      return jsonResponse_({
+        ok: true,
+        server_time: nowWibIso_(),
+        data: handleLiveBootstrap_(liveObj),
+        error: null
+      });
+    }
+    if (action === 'live.version') {
+      var liveObjVer = validateLiveToken_(cellToStr_(payload.live_token).trim());
+      return jsonResponse_({
+        ok: true,
+        server_time: nowWibIso_(),
+        data: {
+          id_link: liveObjVer.id_link,
+          expires_at: liveObjVer.expires_at,
+          data_version: getScheduleVersion_()
+        },
+        error: null
+      });
+    }
+
     // Seluruh endpoint lain wajib memiliki token sesi valid
     var session = validateSession_(token);
     var data;
@@ -198,6 +233,9 @@ function doPost(e) {
       case 'places.delete':
         data = handlePlacesDelete_(session, payload);
         break;
+      case 'places.reorder':
+        data = handlePlacesReorder_(session, payload);
+        break;
 
       // Users (Super Admin only; target hanya admin / view_only)
       case 'users.list':
@@ -225,6 +263,17 @@ function doPost(e) {
         break;
       case 'sessions.revoke':
         data = handleSessionsRevoke_(session, payload);
+        break;
+
+      // Live Magic Links (Admin & Super Admin)
+      case 'live.create':
+        data = handleLiveCreate_(session);
+        break;
+      case 'live.list':
+        data = handleLiveList_(session);
+        break;
+      case 'live.revoke':
+        data = handleLiveRevoke_(session, payload);
         break;
 
       default:
@@ -425,4 +474,27 @@ function withScriptLock_(timeoutMs, fn) {
 
 function sanitizeAuditDetail_(str) {
   return cellToStr_(str).replace(/\s+/g, ' ').trim().substring(0, 240);
+}
+
+/**
+ * Pastikan sheet LiveLinks tersedia (otomatis dibuat bila deployment lama belum memilikinya).
+ */
+function ensureLiveLinksSheet_() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAMES_.LIVE_LINKS);
+    var headers = HEADERS_.LiveLinks;
+    var headerRange = sheet.getRange(1, 1, 1, headers.length);
+    headerRange.setNumberFormat('@');
+    headerRange.setValues([headers]);
+    headerRange.setBackground('#0F4C3A');
+    headerRange.setFontColor('#FFFFFF');
+    headerRange.setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    if (sheet.getMaxRows() >= 2) {
+      sheet.getRange(2, 1, sheet.getMaxRows() - 1, headers.length).setNumberFormat('@');
+    }
+  }
+  return sheet;
 }

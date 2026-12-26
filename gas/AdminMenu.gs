@@ -30,7 +30,8 @@ function menuSetupSystem() {
     SHEET_NAMES_.EVENTS,
     SHEET_NAMES_.USERS,
     SHEET_NAMES_.SESSIONS,
-    SHEET_NAMES_.AUDIT
+    SHEET_NAMES_.AUDIT,
+    SHEET_NAMES_.LIVE_LINKS
   ];
 
   var createdSheets = [];
@@ -82,7 +83,8 @@ function menuSetupSystem() {
         warna: defaults[j].warna,
         status: defaults[j].status,
         created_at: now,
-        updated_at: now
+        updated_at: now,
+        urutan: String(j + 1)
       });
     }
     seededPlaces = true;
@@ -296,14 +298,41 @@ function menuRevokeAllSessions() {
       count++;
     }
   }
+
+  var liveCount = 0;
+  var liveSheet = getSpreadsheet_().getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+  if (liveSheet) {
+    var liveRows = readSheetObjects_(SHEET_NAMES_.LIVE_LINKS);
+    for (var j = 0; j < liveRows.length; j++) {
+      if (!cellToBool_(liveRows[j].revoked)) {
+        var liveHash = cellToStr_(liveRows[j].token_hash).trim().toLowerCase();
+        liveRows[j].revoked = 'TRUE';
+        setPlainTextRow_(SHEET_NAMES_.LIVE_LINKS, liveRows[j]._rowIndex, liveRows[j]);
+        if (liveHash) keysToRemove.push('live_' + liveHash);
+        liveCount++;
+      }
+    }
+  }
+
   try {
     if (keysToRemove.length > 0) {
       CacheService.getScriptCache().removeAll(keysToRemove);
     }
   } catch (ignore) {}
 
-  writeAuditLog_('system_gas', 'system', 'gas.revoke_all_sessions', 'session', 'ALL', 'Mencabut ' + count + ' sesi aktif');
-  ui.alert('Berhasil', count + ' sesi aktif berhasil dicabut.', ui.ButtonSet.OK);
+  writeAuditLog_(
+    'system_gas',
+    'system',
+    'gas.revoke_all_sessions',
+    'session',
+    'ALL',
+    'Mencabut ' + count + ' sesi aktif & ' + liveCount + ' tautan Live'
+  );
+  ui.alert(
+    'Berhasil',
+    count + ' sesi aktif dan ' + liveCount + ' tautan Live berhasil dicabut.',
+    ui.ButtonSet.OK
+  );
 }
 
 /**

@@ -79,7 +79,7 @@
       terjadwal: 2
     };
 
-    var html = '<div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">';
+    var html = '<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">';
 
     for (var pIdx = 0; pIdx < places.length; pIdx++) {
       var place = places[pIdx];
@@ -94,27 +94,14 @@
         return a.event.nama_acara.localeCompare(b.event.nama_acara);
       });
 
-      var hasLive = list.some(function (x) { return x.status.state === 'sedang_berlangsung'; });
-      var hasSoon = !hasLive && list.some(function (x) { return x.status.state === 'segera_dimulai'; });
-
-      var headerBadge = '';
-      if (hasLive) {
-        headerBadge = '<span class="mn-badge-live"><span class="mn-live-dot"></span>Berlangsung</span>';
-      } else if (hasSoon) {
-        headerBadge = '<span class="mn-badge-soon">Segera Dimulai</span>';
-      } else if (list.length > 0) {
-        headerBadge = '<span class="mn-place-count tabular-nums">' + list.length + ' agenda</span>';
-      }
-
       html +=
         '<article class="mn-place-card mn-anim-card" style="--place-color:' + color + ';">' +
           '<div class="mn-place-accent-bar"></div>' +
           '<div class="mn-place-header">' +
-            '<h3 class="font-serif-mn text-[1.5rem] font-bold text-[#1E2924] leading-tight w-full truncate">' + U.escapeHtml(place.nama_tempat) + '</h3>' +
+            '<h3 class="mn-place-title">' + U.escapeHtml(place.nama_tempat) + '</h3>' +
             '<span class="mn-place-divider"></span>' +
-            headerBadge +
           '</div>' +
-          '<div class="p-4 flex-1 flex flex-col gap-3">';
+          '<div class="mn-place-body p-4 sm:p-5 flex-1 flex flex-col gap-3">';
 
       if (list.length === 0) {
         html +=
@@ -164,7 +151,7 @@
                   '<div class="font-bold text-[0.95rem] text-[#1E2924] leading-snug">' + U.escapeHtml(evItem.nama_acara) + '</div>' +
                   pesertaBadge +
                 '</div>' +
-                '<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5C6B63] tabular-nums">' +
+                '<div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5C6B63] tabular-nums mn-event-meta">' +
                   '<span>' + U.escapeHtml(U.formatRentangTanggal(evItem.tanggal_mulai, evItem.tanggal_selesai, true)) + '</span>' +
                   '<span class="inline-flex items-center gap-1 font-semibold text-[#0F4C3A]">' + CLOCK_ICON_SVG + U.escapeHtml(U.formatJamAcara(evItem)) + '</span>' +
                 '</div>' +

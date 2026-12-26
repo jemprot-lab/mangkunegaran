@@ -763,3 +763,215 @@ function handleSessionsRevoke_(session, payload) {
     return { revoked: true, session_ref: ref };
   });
 }
+
+/* ==================== LIVE MAGIC LINK (6 JAM, READ-ONLY) ==================== */
+
+function cacheLiveLink_(tokenHash, liveData, ttlSec) {
+  try {
+    var sec = Math.max(1, Math.min(21600, Math.floor(ttlSec || 21600)));
+    CacheService.getScriptCache().put('live_' + tokenHash, JSON.stringify(liveData), sec);
+  } catch (ignore) {}
+}
+
+function removeCachedLiveLink_(tokenHash) {
+  try {
+    if (!tokenHash) return;
+    CacheService.getScriptCache().remove('live_' + tokenHash);
+  } catch (ignore) {}
+}
+
+function validateLiveToken_(rawLiveToken) {
+  var raw = String(rawLiveToken || '').trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(raw)) {
+    throw createApiError_('UNAUTHORIZED', 'Tautan Live tidak valid.');
+  }
+
+  var tokenHash = sha256Hex_(raw);
+  var nowMs = Date.now();
+  var cacheKey = 'live_' + tokenHash;
+  var liveRec = null;
+
+  try {
+    var cached = CacheService.getScriptCache().get(cacheKey);
+    if (cached) {
+      liveRec = JSON.parse(cached);
+    }
+  } catch (ignore) {}
+
+  var sheetRow = null;
+  if (!liveRec) {
+    var sheet = getSpreadsheet_().getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+    if (!sheet) {
+      throw createApiError_('UNAUTHORIZED', 'Tautan Live tidak ditemukan atau tidak valid.');
+    }
+    var rows = readSheetObjects_(SHEET_NAMES_.LIVE_LINKS);
+    for (var i = 0; i < rows.length; i++) {
+      if (cellToStr_(rows[i].token_hash).trim().toLowerCase() === tokenHash) {
+        sheetRow = rows[i];
+        break;
+      }
+    }
+    if (!sheetRow) {
+      throw createApiError_('UNAUTHORIZED', 'Tautan Live tidak ditemukan atau tidak valid.');
+    }
+    if (cellToBool_(sheetRow.revoked)) {
+      removeCachedLiveLink_(tokenHash);
+      throw createApiError_('LIVE_EXPIRED', 'Tautan Live sudah dicabut atau tidak berlaku.');
+    }
+    liveRec = {
+      id_link: cellToStr_(sheetRow.id_link).trim(),
+      token_hash: tokenHash,
+      created_by: cellToStr_(sheetRow.created_by).trim(),
+      created_at: cellToStr_(sheetRow.created_at).trim(),
+      expires_at: cellToStr_(sheetRow.expires_at).trim()
+    };
+  }
+
+  var expiresMs = new Date(liveRec.expires_at).getTime();
+  if (isNaN(expiresMs) || nowMs > expiresMs) {
+    removeCachedLiveLink_(tokenHash);
+    if (!sheetRow) {
+      var checkSheet = getSpreadsheet_().getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+      if (checkSheet) {
+        var checkRows = readSheetObjects_(SHEET_NAMES_.LIVE_LINKS);
+        for (var j = 0; j < checkRows.length; j++) {
+          if (cellToStr_(checkRows[j].token_hash).trim().toLowerCase() === tokenHash) {
+            sheetRow = checkRows[j];
+            break;
+          }
+        }
+      }
+    }
+    if (sheetRow && !cellToBool_(sheetRow.revoked)) {
+      sheetRow.revoked = 'TRUE';
+      setPlainTextRow_(SHEET_NAMES_.LIVE_LINKS, sheetRow._rowIndex, sheetRow);
+    }
+    throw createApiError_('LIVE_EXPIRED', 'Masa berlaku Tautan Live (6 jam) telah berakhir.');
+  }
+
+  var ttlSec = Math.max(1, Math.min(21600, Math.floor((expiresMs - nowMs) / 1000)));
+  cacheLiveLink_(tokenHash, liveRec, ttlSec);
+
+  return {
+    id_link: liveRec.id_link,
+    token_hash: tokenHash,
+    created_by: liveRec.created_by,
+    created_at: liveRec.created_at,
+    expires_at: liveRec.expires_at
+  };
+}
+
+function handleLiveCreate_(session) {
+  requireRole_(session, [ROLE_.ADMIN, ROLE_.SUPER_ADMIN]);
+
+  return withScriptLock_(10000, function() {
+    ensureLiveLinksSheet_();
+    var nowMs = Date.now();
+    var rawToken = generateSessionToken_();
+    var tokenHash = sha256Hex_(rawToken);
+    var createdIso = formatWibIso_(new Date(nowMs));
+    var expiresIso = formatWibIso_(new Date(nowMs + LIVE_LINK_TTL_MS_));
+    var idLink = 'LIVE-' + Utilities.formatDate(new Date(nowMs), TIMEZONE_, 'yyyyMMddHHmm') + '-' + generateRandomHex_(4).toUpperCase();
+
+    appendPlainTextRow_(SHEET_NAMES_.LIVE_LINKS, {
+      id_link: idLink,
+      token_hash: tokenHash,
+      created_by: session.username,
+      created_at: createdIso,
+      expires_at: expiresIso,
+      revoked: 'FALSE'
+    });
+
+    cacheLiveLink_(tokenHash, {
+      id_link: idLink,
+      token_hash: tokenHash,
+      created_by: session.username,
+      created_at: createdIso,
+      expires_at: expiresIso
+    }, 21600);
+
+    writeAuditLog_(
+      session.username,
+      session.role,
+      'live.create',
+      'live_link',
+      idLink,
+      'Membuat Tautan Live 6 jam (s.d. ' + expiresIso + ')'
+    );
+
+    return {
+      id_link: idLink,
+      live_token: rawToken,
+      created_at: createdIso,
+      expires_at: expiresIso,
+      ttl_hours: 6
+    };
+  });
+}
+
+function handleLiveList_(session) {
+  requireRole_(session, [ROLE_.ADMIN, ROLE_.SUPER_ADMIN]);
+
+  var sheet = getSpreadsheet_().getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+  if (!sheet) {
+    return { links: [] };
+  }
+
+  var rows = readSheetObjects_(SHEET_NAMES_.LIVE_LINKS);
+  var nowMs = Date.now();
+  var out = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    if (cellToBool_(rows[i].revoked)) continue;
+    var expStr = cellToStr_(rows[i].expires_at).trim();
+    var expMs = new Date(expStr).getTime();
+    if (isNaN(expMs) || nowMs > expMs) continue;
+    out.push({
+      id_link: cellToStr_(rows[i].id_link).trim(),
+      created_by: cellToStr_(rows[i].created_by).trim(),
+      created_at: cellToStr_(rows[i].created_at).trim(),
+      expires_at: expStr
+    });
+  }
+
+  out.sort(function(a, b) {
+    return b.created_at.localeCompare(a.created_at);
+  });
+
+  return { links: out };
+}
+
+function handleLiveRevoke_(session, payload) {
+  requireRole_(session, [ROLE_.ADMIN, ROLE_.SUPER_ADMIN]);
+
+  var idLink = cellToStr_(payload.id_link).trim();
+  if (!idLink || !/^LIVE-[A-Z0-9-]+$/i.test(idLink)) {
+    throw createApiError_('VALIDATION_ERROR', 'ID Tautan Live tidak valid.');
+  }
+
+  return withScriptLock_(10000, function() {
+    var sheet = getSpreadsheet_().getSheetByName(SHEET_NAMES_.LIVE_LINKS);
+    if (!sheet) {
+      throw createApiError_('NOT_FOUND', 'Tautan Live tidak ditemukan.');
+    }
+    var rows = readSheetObjects_(SHEET_NAMES_.LIVE_LINKS);
+    var target = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (cellToStr_(rows[i].id_link).trim() === idLink && !cellToBool_(rows[i].revoked)) {
+        target = rows[i];
+        break;
+      }
+    }
+    if (!target) {
+      throw createApiError_('NOT_FOUND', 'Tautan Live aktif tidak ditemukan atau sudah dicabut.');
+    }
+
+    var hash = cellToStr_(target.token_hash).trim().toLowerCase();
+    target.revoked = 'TRUE';
+    setPlainTextRow_(SHEET_NAMES_.LIVE_LINKS, target._rowIndex, target);
+    removeCachedLiveLink_(hash);
+    writeAuditLog_(session.username, session.role, 'live.revoke', 'live_link', idLink, 'Mencabut Tautan Live');
+
+    return { revoked: true, id_link: idLink };
+  });
+}

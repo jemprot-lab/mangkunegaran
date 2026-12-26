@@ -172,6 +172,14 @@
     return json.data;
   }
 
+  function apiCallLive(action, liveToken, payload) {
+    return apiCall(
+      action,
+      Object.assign({ live_token: liveToken || '' }, payload || {}),
+      { skipAuth: true, suppressAuthLogout: true }
+    );
+  }
+
   global.MN_API = {
     isConfigured: isConfigured,
     getSession: getSession,
@@ -181,6 +189,7 @@
     getServerTimeOffsetMs: getServerTimeOffsetMs,
     initIdleWatcher: initIdleWatcher,
     apiCall: apiCall,
+    apiCallLive: apiCallLive,
     ApiError: ApiError
   };
 })(window);
