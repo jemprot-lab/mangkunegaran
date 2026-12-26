@@ -99,7 +99,7 @@ function generateSessionToken_() {
 function cacheSession_(tokenHash, sessionData) {
   try {
     var cache = CacheService.getScriptCache();
-    cache.put('sess_' + tokenHash, JSON.stringify(sessionData), 21600); // max 6 jam cache
+    cache.put('sess_' + tokenHash, JSON.stringify(sessionData), 10800); // max 3 jam cache
   } catch (ignore) {}
 }
 
@@ -285,7 +285,7 @@ function validateSession_(rawToken) {
       sheetRow.revoked = 'TRUE';
       setPlainTextRow_(SHEET_NAMES_.SESSIONS, sheetRow._rowIndex, sheetRow);
     }
-    throw createApiError_('SESSION_EXPIRED', 'Sesi otomatis berakhir karena tidak ada aktivitas selama 45 menit.');
+    throw createApiError_('SESSION_EXPIRED', 'Sesi otomatis berakhir karena tidak ada aktivitas selama 30 menit.');
   }
 
   // Verifikasi akun masih aktif & role terbaru

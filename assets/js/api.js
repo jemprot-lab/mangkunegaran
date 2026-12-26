@@ -84,7 +84,7 @@
         if (typeof onAutoLogoutCallback === 'function') {
           onAutoLogoutCallback(
             idleTooLong
-              ? 'Sesi berakhir otomatis karena tidak ada aktivitas selama 45 menit.'
+              ? 'Sesi berakhir otomatis karena tidak ada aktivitas selama 30 menit.'
               : 'Masa berlaku sesi telah habis. Silakan login kembali.'
           );
         }

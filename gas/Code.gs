@@ -98,8 +98,8 @@ var ROLE_ = {
   VIEW_ONLY: 'view_only'
 };
 
-var SESSION_IDLE_MS_ = 45 * 60 * 1000;   // 45 menit sliding idle timeout
-var SESSION_MAX_MS_ = 8 * 60 * 60 * 1000; // 8 jam maksimum umur sesi
+var SESSION_IDLE_MS_ = 30 * 60 * 1000;   // 30 menit sliding idle timeout
+var SESSION_MAX_MS_ = 3 * 60 * 60 * 1000; // 3 jam maksimum umur sesi
 var SESSION_TOUCH_MS_ = 5 * 60 * 1000;    // tulis last_active_at ke sheet tiap >= 5 menit
 var LIVE_LINK_TTL_MS_ = 6 * 60 * 60 * 1000; // 6 jam masa berlaku Magic Link Live
 var LOCKOUT_THRESHOLD_ = 5;

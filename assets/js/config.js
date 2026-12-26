@@ -7,7 +7,7 @@ window.MN_CONFIG = {
   AUTO_REFRESH_MS: 3 * 60 * 1000,     // Silent refresh penuh dari GAS tiap 3 menit
   VERSION_POLL_MS: 10 * 1000,         // Cek ringan versi data tiap 10 detik (auto-refresh saat ada CRUD)
   LIVE_TICK_MS: 30 * 1000,            // Evaluasi status live lokal tiap 30 detik
-  IDLE_TIMEOUT_MS: 45 * 60 * 1000,    // Auto-logout jika tidak aktif 45 menit
+  IDLE_TIMEOUT_MS: 30 * 60 * 1000,    // Auto-logout jika tidak aktif 30 menit
   SOON_THRESHOLD_MS: 60 * 60 * 1000,  // Badge "Segera Dimulai" <= 60 menit sebelum mulai
   SESSION_STORAGE_KEY: 'mn_session_v1',
   LIVE_STORAGE_KEY: 'mn_live_link_v1',

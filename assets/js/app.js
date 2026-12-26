@@ -218,7 +218,12 @@
 
     // Silent full refresh tiap 3 menit
     refreshTimer = setInterval(function () {
-      if (document.visibilityState === 'visible' && API.getSession() && !state.modalLocked) {
+      if (
+        document.visibilityState === 'visible' &&
+        API.getSession() &&
+        !state.modalLocked &&
+        el.modal.classList.contains('hidden')
+      ) {
         loadBootstrapData(true);
       }
     }, CFG.AUTO_REFRESH_MS);
@@ -3209,8 +3214,17 @@
 
     // Modal bindings
     el.modalClose.addEventListener('click', function () { closeModal(); });
+    var modalMouseDownOnBackdrop = false;
+    el.modal.addEventListener('mousedown', function (e) {
+      modalMouseDownOnBackdrop = (e.target === el.modal);
+    });
     el.modal.addEventListener('click', function (e) {
-      if (e.target === el.modal) closeModal();
+      var clickedBackdrop = modalMouseDownOnBackdrop && e.target === el.modal;
+      modalMouseDownOnBackdrop = false;
+      if (!clickedBackdrop) return;
+      // Jangan tutup otomatis saat sedang mengisi/mengedit form (mencegah hilang ketikan saat blok teks / color picker)
+      if (el.modalBody && el.modalBody.querySelector('form')) return;
+      closeModal();
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
@@ -3248,7 +3262,7 @@
       if (document.visibilityState === 'visible') {
         if (state.liveMode && state.liveToken) {
           checkLiveVersion();
-        } else if (API.getSession() && !state.modalLocked) {
+        } else if (API.getSession() && !state.modalLocked && el.modal.classList.contains('hidden')) {
           if (versionEndpointSupported) {
             checkScheduleVersion();
           } else {
