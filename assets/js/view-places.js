@@ -11,16 +11,6 @@
 
   var U = global.MN_UTILS;
 
-  var PAVILION_ICON_SVG =
-    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M2 10l10-6 10 6"/>' +
-      '<path d="M5 10v9"/>' +
-      '<path d="M9.5 10v9"/>' +
-      '<path d="M14.5 10v9"/>' +
-      '<path d="M19 10v9"/>' +
-      '<path d="M3 19h18"/>' +
-    '</svg>';
-
   var EMPTY_CAL_SVG =
     '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
       '<rect x="3" y="4" width="18" height="18" rx="2"/>' +
@@ -120,10 +110,8 @@
         '<article class="mn-place-card mn-anim-card" style="--place-color:' + color + ';">' +
           '<div class="mn-place-accent-bar"></div>' +
           '<div class="mn-place-header">' +
-            '<div class="flex items-center gap-3 min-w-0">' +
-              '<span class="mn-place-icon">' + PAVILION_ICON_SVG + '</span>' +
-              '<h3 class="font-serif-mn text-[1.42rem] font-bold text-[#1E2924] leading-tight truncate">' + U.escapeHtml(place.nama_tempat) + '</h3>' +
-            '</div>' +
+            '<h3 class="font-serif-mn text-[1.5rem] font-bold text-[#1E2924] leading-tight w-full truncate">' + U.escapeHtml(place.nama_tempat) + '</h3>' +
+            '<span class="mn-place-divider"></span>' +
             headerBadge +
           '</div>' +
           '<div class="p-4 flex-1 flex flex-col gap-3">';

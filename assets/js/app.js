@@ -59,6 +59,7 @@
 
     // Viewer shell
     el.viewerApp = document.getElementById('viewer-app-view');
+    el.viewerMain = document.getElementById('viewer-main');
     el.viewerLiveClock = document.getElementById('viewer-live-clock');
     el.viewerLiveClockMobile = document.getElementById('viewer-live-clock-mobile');
     el.viewerUserName = document.getElementById('viewer-user-name');
@@ -73,6 +74,7 @@
 
     // Admin shell
     el.adminApp = document.getElementById('admin-app-view');
+    el.adminMain = document.getElementById('admin-main');
     el.adminLiveClock = document.getElementById('admin-live-clock');
     el.adminUserName = document.getElementById('admin-user-name');
     el.adminUserRole = document.getElementById('admin-user-role');
@@ -242,10 +244,26 @@
     el.modalClose.classList.remove('hidden');
   }
 
+  function syncAgendaBackdrop() {
+    if (el.viewerMain) {
+      el.viewerMain.classList.toggle(
+        'mn-agenda-backdrop',
+        Boolean(state.user && !isAdminRole() && state.viewerTab === 'places')
+      );
+    }
+    if (el.adminMain) {
+      el.adminMain.classList.toggle(
+        'mn-agenda-backdrop',
+        Boolean(state.user && isAdminRole() && state.adminSection === 'places-view')
+      );
+    }
+  }
+
   function showLoginScreen(message) {
     stopTimers();
     closeModal(true);
     state.user = null;
+    syncAgendaBackdrop();
     el.viewerApp.classList.add('hidden');
     el.adminApp.classList.add('hidden');
     el.loginView.classList.remove('hidden');
@@ -275,6 +293,7 @@
         var nBtn = el.adminNavButtons[nb];
         nBtn.classList.toggle('is-active', nBtn.getAttribute('data-admin-section') === state.adminSection);
       }
+      syncAgendaBackdrop();
       startTimers();
       loadBootstrapData(false).then(function () {
         if (state.user && state.user.role === 'admin' && state.user.must_change_password) {
@@ -285,6 +304,7 @@
       el.adminApp.classList.add('hidden');
       el.viewerApp.classList.remove('hidden');
       el.viewerUserName.textContent = user.nama_lengkap || user.username;
+      syncAgendaBackdrop();
       startTimers();
       loadBootstrapData(false);
     }
@@ -434,7 +454,17 @@
 
   /* ========================= VIEW ONLY SHELL =========================== */
   function renderViewerPlaces(animate) {
-    window.MN_VIEW_PLACES.render(el.viewerTabPlaces, {
+    var sec = el.viewerTabPlaces;
+    sec.innerHTML =
+      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">' +
+        '<div>' +
+          '<p class="text-[0.68rem] uppercase tracking-[0.22em] font-semibold text-[#E6D39A]">Pura Mangkunegaran</p>' +
+          '<h2 class="font-serif-mn text-3xl sm:text-4xl font-bold text-white leading-tight mt-0.5 drop-shadow-md">Agenda Mangkunegaran</h2>' +
+        '</div>' +
+      '</div>' +
+      '<div id="vp-grid-container"></div>';
+
+    window.MN_VIEW_PLACES.render(sec.querySelector('#vp-grid-container'), {
       places: state.places,
       events: state.activeUpcomingEvents,
       nowMs: U.getNowMs(),
@@ -462,6 +492,7 @@
 
   function switchViewerTab(tabName) {
     state.viewerTab = tabName;
+    syncAgendaBackdrop();
     for (var i = 0; i < el.viewerTabButtons.length; i++) {
       var btn = el.viewerTabButtons[i];
       btn.classList.toggle('is-active', btn.getAttribute('data-viewer-tab') === tabName);
@@ -559,6 +590,7 @@
     if (!isAdminRole()) return;
     if ((section === 'users' || section === 'audit') && !isSuperAdmin()) return;
     state.adminSection = section;
+    syncAgendaBackdrop();
     toggleMobileSidebar(false);
 
     for (var i = 0; i < el.adminNavButtons.length; i++) {
@@ -614,11 +646,12 @@
   function renderAdminPlacesView(animate) {
     var sec = el.sections['places-view'];
     sec.innerHTML =
-      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">' +
+      '<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">' +
         '<div>' +
-          '<h2 class="font-serif-mn text-3xl font-bold text-[#0F4C3A]">Agenda Mangkunegaran</h2>' +
+          '<p class="text-[0.68rem] uppercase tracking-[0.22em] font-semibold text-[#E6D39A]">Pura Mangkunegaran</p>' +
+          '<h2 class="font-serif-mn text-3xl sm:text-4xl font-bold text-white leading-tight mt-0.5 drop-shadow-md">Agenda Mangkunegaran</h2>' +
         '</div>' +
-        '<button type="button" class="mn-btn-primary" id="pv-add-event-btn">+ Tambah Acara</button>' +
+        '<button type="button" class="mn-btn-gold self-start sm:self-auto shadow-md" id="pv-add-event-btn">+ Tambah Acara</button>' +
       '</div>' +
       '<div id="pv-grid-container"></div>';
 
